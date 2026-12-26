@@ -1,3 +1,4 @@
+import { massShare } from '../electrical/mass';
 import React, { useMemo, useState } from 'react';
 import { useSessionStore } from '../state/sessionStore';
 import { useAppStore } from '../state/appStore';
@@ -169,7 +170,7 @@ const MassTab: React.FC = () => {
           <tr><th>Category</th><th>Count</th><th>Mass</th><th>Share</th></tr>
         </thead>
         <tbody>
-          {analysis.massByCategory
+          {[...analysis.massByCategory]
             .sort((a, b) => b.massGrams - a.massGrams)
             .map(m => (
               <tr key={m.category}>
@@ -182,12 +183,12 @@ const MassTab: React.FC = () => {
                       width: 60, height: 6, borderRadius: 3, background: 'var(--border-divider)', overflow: 'hidden'
                     }}>
                       <div style={{
-                        width: `${(m.massGrams / analysis.totalMassGrams * 100).toFixed(0)}%`,
+                        width: `${massShare(m.massGrams, analysis.totalMassGrams).toFixed(0)}%`,
                         height: '100%', background: 'var(--cs-accent)'
                       }} />
                     </div>
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>
-                      {(m.massGrams / analysis.totalMassGrams * 100).toFixed(0)}%
+                      {massShare(m.massGrams, analysis.totalMassGrams).toFixed(0)}%
                     </span>
                   </div>
                 </td>
