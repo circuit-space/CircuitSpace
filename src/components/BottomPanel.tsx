@@ -154,7 +154,7 @@ const PowerTab: React.FC = () => {
 
 // ─── Mass Tab ─────────────────────────────────────────────────────────────────
 const MassTab: React.FC = () => {
-  const { analysis, project } = useSessionStore();
+  const { analysis, project, setSelection } = useSessionStore();
   if (!analysis || !project) return <EmptyState msg="No analysis available" />;
 
   const limit = project.settings.maxMassGrams;
@@ -215,6 +215,28 @@ const MassTab: React.FC = () => {
             ))}
         </tbody>
       </table>
+      <h3 style={{ margin: '16px 0 6px', fontSize: 12 }}>Components by mass</h3>
+      {analysis.massByComponent.length === 0 ? <p>No components on this sheet.</p> : (
+        <table className="data-table" style={{ fontSize: 11 }}>
+          <thead>
+            <tr><th>Reference</th><th>Component</th><th>Mass</th><th>Share</th></tr>
+          </thead>
+          <tbody>
+            {analysis.massByComponent.map(part => (
+              <tr key={part.id}>
+                <td>
+                  <button className="btn" title="Select on schematic" onClick={() => setSelection([part.id], [])}>
+                    {part.refDes}
+                  </button>
+                </td>
+                <td>{part.name}</td>
+                <td>{formatMassG(part.massGrams)}</td>
+                <td>{massShare(part.massGrams, analysis.totalMassGrams).toFixed(1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 };

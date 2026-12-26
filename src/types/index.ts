@@ -298,6 +298,13 @@ export interface AnalysisResult {
   batteryReservePercent: number;
   totalMassGrams: number;
   massByCategory: MassBreakdown[];
+  massByComponent: {
+    id: string;
+    refDes: string;
+    name: string;
+    category: ComponentCategory;
+    massGrams: number;
+  }[];
   componentCount: number;
   netCount: number;
   connectedPinCount: number;
