@@ -1,3 +1,4 @@
+import { copyName } from '../projects/copyName';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../state/appStore';
 import { useSessionStore } from '../state/sessionStore';
@@ -104,7 +105,7 @@ export const Dashboard: React.FC = () => {
     const dup: Project = {
       ...JSON.parse(JSON.stringify(project)),
       id: generateId(),
-      name: `${project.name} (copy)`,
+      name: copyName(project.name, projects),
       createdAt: new Date().toISOString(),
       modifiedAt: new Date().toISOString(),
     };
