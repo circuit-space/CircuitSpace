@@ -11,12 +11,22 @@ describe('Mass reporting', () => {
     const bom = generateBomData(project);
     const totals = project.sheets.map(sheet => {
       const result = analyzeCircuit(sheet, project.settings);
+      expect(result.massByComponent.length + result.missingMass.length).toBe(sheet.components.length);
       expect(result.massByComponent.reduce((sum, p) => sum + p.massGrams, 0)).toBeCloseTo(result.totalMassGrams);
       expect(result.massByCategory.reduce((sum, c) => sum + c.massGrams, 0)).toBeCloseTo(result.totalMassGrams);
       return result.totalMassGrams;
     });
     expect(bom.reduce((sum, item) => sum + item.totalMassGrams, 0))
       .toBeCloseTo(totals.reduce((sum, mass) => sum + mass, 0));
+  });
+
+  it('exports uncatalogued components with blank mass instead of zero', () => {
+    const project = TEMPLATES.find(t => t.id === 'tpl-baro-flight')!.create();
+    const sheet = project.sheets[0];
+    sheet.components = [{ ...sheet.components[0], definitionId: 'unknown', refDes: 'U1' }];
+    const result = analyzeCircuit(sheet, project.settings);
+    expect(result.missingMass).toEqual([{ refDes: 'U1', definitionId: 'unknown' }]);
+    expect(massCsv(result)).toContain('"U1","unknown",Missing catalog entry,,');
   });
 
   it('keeps duplicate parts separate and escapes imported reference names', () => {

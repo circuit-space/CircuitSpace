@@ -158,16 +158,23 @@ const MassTab: React.FC = () => {
   if (!analysis || !project) return <EmptyState msg="No analysis available" />;
 
   const limit = project.settings.maxMassGrams;
-  const budget = massBudget(analysis.totalMassGrams, limit);
+  const incomplete = analysis.missingMass.length > 0;
+  const budget = incomplete ? null : massBudget(analysis.totalMassGrams, limit);
 
   return (
     <div style={{ padding: '10px 14px', overflowY: 'auto', height: '100%' }}>
       <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 14, fontWeight: 600 }}>Total Mass</span>
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{incomplete ? 'Known mass only' : 'Total Mass'}</span>
         <span style={{ fontSize: 18, fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--cs-accent)' }}>
           {formatMassG(analysis.totalMassGrams)}
         </span>
       </div>
+      {incomplete && (
+        <p role="status" style={{ color: 'var(--status-warning)', fontSize: 12, marginBottom: 10 }}>
+          Missing catalog entries: {analysis.missingMass.map(p => p.refDes + ' (' + p.definitionId + ')').join(', ')}.
+          Shares use known parts only. Budget balance unavailable.
+        </p>
+      )}
       {budget && (
         <div style={{ marginBottom: 12, fontSize: 11 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -217,11 +224,11 @@ const MassTab: React.FC = () => {
       </table>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "16px 0 6px" }}>
         <h3 style={{ fontSize: 12 }}>Components by mass</h3>
-        <button className="btn" disabled={!analysis.massByComponent.length} onClick={() => exportMassCsv(project, analysis)}>
+        <button className="btn" disabled={!analysis.componentCount} onClick={() => exportMassCsv(project, analysis)}>
           Export mass CSV
         </button>
       </div>
-      {analysis.massByComponent.length === 0 ? <p>No components on this sheet.</p> : (
+      {analysis.massByComponent.length === 0 ? <p>{incomplete ? 'No known component masses.' : 'No components on this sheet.'}</p> : (
         <table className="data-table" style={{ fontSize: 11 }}>
           <thead>
             <tr><th>Reference</th><th>Component</th><th>Mass</th><th>Share</th></tr>

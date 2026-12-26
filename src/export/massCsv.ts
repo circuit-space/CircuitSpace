@@ -15,5 +15,8 @@ export function massCsv(analysis: AnalysisResult): string {
     part.massGrams,
     massShare(part.massGrams, analysis.totalMassGrams).toFixed(4),
   ].join(','));
-  return ['Reference,Component,Category,Mass (g),Share (%)', ...rows].join('\r\n') + '\r\n';
+  for (const part of analysis.missingMass) {
+    rows.push([csvText(part.refDes), csvText(part.definitionId), 'Missing catalog entry', '', ''].join(','));
+  }
+  return ['Reference,Component,Category,Mass (g),Share of known mass (%)', ...rows].join('\r\n') + '\r\n';
 }

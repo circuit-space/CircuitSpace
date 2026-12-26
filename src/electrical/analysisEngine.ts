@@ -26,6 +26,7 @@ export function analyzeCircuit(
   const powerSources: PowerSourceAnalysis[] = [];
   const regulators: RegulatorAnalysis[] = [];
   const loads: LoadAnalysis[] = [];
+  const missingMass: AnalysisResult['missingMass'] = [];
   const massByComponent: AnalysisResult['massByComponent'] = [];
   const massByCategory = new Map<ComponentCategory, MassBreakdown>();
   const notes: string[] = [];
@@ -36,7 +37,10 @@ export function analyzeCircuit(
 
   for (const instance of sheet.components) {
     const def = CATALOG_BY_ID[instance.definitionId];
-    if (!def) continue;
+    if (!def) {
+      missingMass.push({ refDes: instance.refDes, definitionId: instance.definitionId });
+      continue;
+    }
 
     // Mass accounting
     const mass = def.massGrams;
@@ -196,6 +200,7 @@ export function analyzeCircuit(
     batteryCapacityMah: primarySource?.capacityMah ?? 0,
     batteryReservePercent,
     totalMassGrams,
+    missingMass,
     massByComponent: massByComponent.sort((a, b) => b.massGrams - a.massGrams || a.refDes.localeCompare(b.refDes)),
     massByCategory: Array.from(massByCategory.values()),
     componentCount: sheet.components.length,
