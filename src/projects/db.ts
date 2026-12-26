@@ -48,3 +48,16 @@ export async function listProjects(): Promise<Project[]> {
   const projects = await db.getAllFromIndex('projects', 'modifiedAt');
   return projects.reverse(); // Newest first
 }
+
+export async function renameProject(id: string, name: string): Promise<Project> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Project name cannot be empty.');
+  const db = await getDB();
+  const tx = db.transaction('projects', 'readwrite');
+  const current = await tx.store.get(id);
+  if (!current) throw new Error('Project no longer exists.');
+  const updated = { ...current, name: trimmed, modifiedAt: new Date().toISOString() };
+  await tx.store.put(updated);
+  await tx.done;
+  return updated;
+}

@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '../state/appStore';
 import { useSessionStore } from '../state/sessionStore';
-import { listProjects, saveProject, deleteProject } from '../projects/db';
+import { listProjects, saveProject, renameProject, deleteProject } from '../projects/db';
 import { TEMPLATES } from '../templates';
 import type { Project } from '../types';
 import { generateId } from '../utils/id';
 import { formatMassG, formatTimeHours } from '../utils/units';
 import {
   Plus, FolderOpen, Trash2, Copy, LayoutTemplate,
-  Clock, Upload, Zap
+  Clock, Upload, Zap, Pencil
 } from 'lucide-react';
 
 function createBlankProject(name: string): Project {
@@ -85,6 +85,18 @@ export const Dashboard: React.FC = () => {
     if (!window.confirm('Delete this project?')) return;
     await deleteProject(id);
     setProjects(prev => prev.filter(p => p.id !== id));
+  };
+
+  const handleRename = async (project: Project, event: React.MouseEvent) => {
+    event.stopPropagation();
+    const name = window.prompt('Rename project', project.name)?.trim();
+    if (!name || name === project.name) return;
+    try {
+      const updated = await renameProject(project.id, name);
+      setProjects(prev => [updated, ...prev.filter(p => p.id !== project.id)]);
+    } catch {
+      window.alert('Could not rename this project. Reload the dashboard and try again.');
+    }
   };
 
   const handleDuplicate = async (project: Project, e: React.MouseEvent) => {
@@ -259,8 +271,9 @@ export const Dashboard: React.FC = () => {
                       onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border-divider)')}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, flex: 1, marginRight: 8 }}>{p.name}</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, flex: 1, marginRight: 8, overflowWrap: 'anywhere' }}>{p.name}</div>
                         <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                          <button className="btn-icon" onClick={(e) => handleRename(p, e)} title="Rename" aria-label="Rename project"><Pencil size={13} /></button>
                           <button className="btn-icon" onClick={(e) => handleDuplicate(p, e)} title="Duplicate"><Copy size={13} /></button>
                           <button className="btn-icon" onClick={(e) => handleDelete(p.id, e)} title="Delete" style={{ color: 'var(--status-error)' }}><Trash2 size={13} /></button>
                         </div>
