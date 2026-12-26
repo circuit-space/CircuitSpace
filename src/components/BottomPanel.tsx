@@ -1,4 +1,4 @@
-import { massShare } from '../electrical/mass';
+import { massBudget, massShare } from '../electrical/mass';
 import React, { useMemo, useState } from 'react';
 import { useSessionStore } from '../state/sessionStore';
 import { useAppStore } from '../state/appStore';
@@ -154,8 +154,11 @@ const PowerTab: React.FC = () => {
 
 // ─── Mass Tab ─────────────────────────────────────────────────────────────────
 const MassTab: React.FC = () => {
-  const { analysis } = useSessionStore();
-  if (!analysis) return <EmptyState msg="No analysis available" />;
+  const { analysis, project } = useSessionStore();
+  if (!analysis || !project) return <EmptyState msg="No analysis available" />;
+
+  const limit = project.settings.maxMassGrams;
+  const budget = massBudget(analysis.totalMassGrams, limit);
 
   return (
     <div style={{ padding: '10px 14px', overflowY: 'auto', height: '100%' }}>
@@ -165,6 +168,22 @@ const MassTab: React.FC = () => {
           {formatMassG(analysis.totalMassGrams)}
         </span>
       </div>
+      {budget && (
+        <div style={{ marginBottom: 12, fontSize: 11 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <span>{budget.usedPercent.toFixed(1)}% of {formatMassG(limit)} used</span>
+            <strong style={{ color: budget.exceeded ? 'var(--status-error)' : 'var(--text-primary)' }}>
+              {formatMassG(Math.abs(budget.remaining))} {budget.exceeded ? 'over budget' : 'remaining'}
+            </strong>
+          </div>
+          <div style={{ marginTop: 5, height: 5, background: 'var(--border-divider)', borderRadius: 3 }}>
+            <div style={{
+              height: '100%', borderRadius: 3, width: Math.min(100, budget.usedPercent) + '%',
+              background: budget.exceeded ? 'var(--status-error)' : 'var(--cs-accent)',
+            }} />
+          </div>
+        </div>
+      )}
       <table className="data-table" style={{ fontSize: 11 }}>
         <thead>
           <tr><th>Category</th><th>Count</th><th>Mass</th><th>Share</th></tr>

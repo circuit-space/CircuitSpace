@@ -1,3 +1,4 @@
+import { massBudget } from '../../electrical/mass';
 import type {
   ValidationRule,
   ValidationIssue,
@@ -869,7 +870,7 @@ export const ruleMassBudgetExceeded: ValidationRule = {
   check(_sheet, _nets, analysis, settings) {
     const issues: ValidationIssue[] = [];
     if (!analysis || settings.maxMassGrams <= 0) return issues;
-    if (analysis.totalMassGrams > settings.maxMassGrams) {
+    if (massBudget(analysis.totalMassGrams, settings.maxMassGrams)?.exceeded) {
       issues.push(issue('ERC030', 'warning',
         'Mass Budget Exceeded',
         `Avionics mass is ${analysis.totalMassGrams.toFixed(0)}g, exceeding limit of ${settings.maxMassGrams}g.`,

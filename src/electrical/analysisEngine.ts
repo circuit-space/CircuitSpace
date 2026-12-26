@@ -1,3 +1,4 @@
+import { massBudget } from './mass';
 import type {
   CircuitSheet,
   Net,
@@ -170,7 +171,7 @@ export function analyzeCircuit(
       : 0;
   }
 
-  if (settings.maxMassGrams > 0 && totalMassGrams > settings.maxMassGrams) {
+  if (massBudget(totalMassGrams, settings.maxMassGrams)?.exceeded) {
     notes.push(`Mass budget exceeded: ${totalMassGrams.toFixed(0)}g vs ${settings.maxMassGrams}g limit.`);
   }
 
