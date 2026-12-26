@@ -1,3 +1,4 @@
+import { massCsv } from './massCsv';
 import type { Project, AnalysisResult } from '../types';
 import { CATALOG_BY_ID } from '../catalog';
 import { jsPDF } from 'jspdf';
@@ -244,6 +245,7 @@ function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 interface BomEntry {
@@ -299,4 +301,9 @@ export function generateBomData(project: Project): BomEntry[] {
   });
   
   return entries;
+}
+
+export function exportMassCsv(project: Project, analysis: AnalysisResult): void {
+  const file = new Blob([massCsv(analysis)], { type: 'text/csv;charset=utf-8' });
+  downloadBlob(file, project.name + '-mass.csv');
 }

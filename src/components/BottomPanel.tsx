@@ -4,7 +4,7 @@ import { useSessionStore } from '../state/sessionStore';
 import { useAppStore } from '../state/appStore';
 import { CATALOG_BY_ID } from '../catalog';
 import { buildNetGraph } from '../electrical/netGraph';
-import { generateBomData } from '../export';
+import { exportMassCsv, generateBomData } from '../export';
 import { formatVoltage, formatCurrentMa, formatPowerW, formatMassG, formatTimeHours, formatCostUsd } from '../utils/units';
 import { AlertCircle, AlertTriangle, Info, CheckCircle, ChevronUp, ChevronDown, ArrowUpDown } from 'lucide-react';
 import type { ValidationSeverity } from '../types';
@@ -215,7 +215,12 @@ const MassTab: React.FC = () => {
             ))}
         </tbody>
       </table>
-      <h3 style={{ margin: '16px 0 6px', fontSize: 12 }}>Components by mass</h3>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "16px 0 6px" }}>
+        <h3 style={{ fontSize: 12 }}>Components by mass</h3>
+        <button className="btn" disabled={!analysis.massByComponent.length} onClick={() => exportMassCsv(project, analysis)}>
+          Export mass CSV
+        </button>
+      </div>
       {analysis.massByComponent.length === 0 ? <p>No components on this sheet.</p> : (
         <table className="data-table" style={{ fontSize: 11 }}>
           <thead>
