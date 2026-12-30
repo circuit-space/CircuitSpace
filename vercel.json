@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/:page(p|d|new|team|join)/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/shared",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(p|d|join|team)/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
+  ]
+}

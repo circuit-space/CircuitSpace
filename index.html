@@ -2,30 +2,36 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>CircuitSpace - Rocket Avionics CAD & Aerospace Electronics Schematic Editor</title>
-    <meta name="description" content="CircuitSpace is a professional-grade web-based CAD tool for rocket avionics, telemetry, and aerospace electronics design. Create schematics, perform DC mass/power analysis, run 25+ electrical rule checks (ERC), and export BOMs/netlists instantly in your browser." />
-    <meta name="keywords" content="CircuitSpace, rocket avionics CAD, aerospace electronics, flight computer design, telemetry schematic, model rocket electronics, avionics power budget, web-based CAD, KiCad alternative web, OpenRocket electronics, ERC validation, DC analysis, schematic editor, BOM generation, netlist export, I2C collision check, LDO regulator calculator, flight data logger" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CircuitSpace | Design and test model rocket electronics in 3D</title>
+    <meta name="description" content="Design your rocket's electronics in 3D, check them against the American Rocketry Challenge rules and simulate the launch before you build. Free for student rocketry teams." />
+    <meta name="keywords" content="CircuitSpace, model rocket electronics, American Rocketry Challenge, ARC 2027, rocket avionics, altimeter bay, flight computer, telemetry, flight simulation, schematic editor, power budget, wire cut list" />
     <meta name="author" content="CircuitSpace" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="googlebot" content="index, follow" />
     <meta name="application-name" content="CircuitSpace" />
     <meta name="apple-mobile-web-app-title" content="CircuitSpace" />
-    <meta name="theme-color" content="#1a1b1e" />
-    
+    <meta name="theme-color" content="#175c4c" />
+
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="CircuitSpace" />
-    <meta property="og:title" content="CircuitSpace - Rocket Avionics CAD & Electronics Editor" />
-    <meta property="og:description" content="Professional web-based CAD for aerospace avionics. Perform live DC analysis, 25+ ERC checks, and design robust flight computers natively in your browser." />
+    <meta property="og:title" content="Design and test your rocket's electronics in 3D" />
+    <meta property="og:description" content="CircuitSpace helps student rocketry teams wire a flight computer, check it against the American Rocketry Challenge rules and simulate the launch before they build anything." />
     <meta property="og:url" content="https://circuitspace.vercel.app/" />
-    <meta property="og:image" content="https://circuitspace.vercel.app/og-image.jpg" />
-    
+    <meta property="og:image" content="https://circuitspace.vercel.app/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A model rocket opened up on a green cutting mat to show the electronics inside" />
+
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="CircuitSpace - Rocket Avionics CAD" />
-    <meta name="twitter:description" content="Professional web-based CAD for aerospace avionics. Perform live DC analysis, 25+ ERC checks, and design robust flight computers natively in your browser." />
-    <meta name="twitter:image" content="https://circuitspace.vercel.app/og-image.jpg" />
-    
-    <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
+    <meta name="twitter:title" content="Design and test your rocket's electronics in 3D" />
+    <meta name="twitter:description" content="CircuitSpace helps student rocketry teams wire a flight computer, check it against the American Rocketry Challenge rules and simulate the launch before they build anything." />
+    <meta name="twitter:image" content="https://circuitspace.vercel.app/og.jpg" />
+
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="canonical" href="https://circuitspace.vercel.app/" />
     <meta name="google-site-verification" content="ZS9qT9Q0eaQe0GyUdbL14xlJrhSv3LWljfJ9KugIZxM" />
 
@@ -36,14 +42,21 @@
       "name": "CircuitSpace",
       "applicationCategory": "EngineeringApplication",
       "operatingSystem": "Any",
-      "description": "Professional web-based CAD for rocket avionics, telemetry, and aerospace electronics design with live DC analysis and ERC validation.",
+      "description": "CircuitSpace is an online tool for designing model rocket electronics in 3D, checking them against the American Rocketry Challenge 2027 rules and simulating the flight.",
       "url": "https://circuitspace.vercel.app/",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      }
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
     }
+    </script>
+    <script>
+      // Set the theme before the first paint, so a dark page never flashes white
+      (function () {
+        var look = null, scheme = null, d = document.documentElement.dataset, was = { violet: 'purple', plum: 'purple', rose: 'red', brick: 'red', olive: 'green', graphite: 'gray' };
+        try { look = localStorage.getItem('cs-theme'); scheme = localStorage.getItem('cs-scheme'); } catch (e) { /* private mode */ }
+        if (['white', 'paper', 'gray', 'dim', 'dark', 'black'].indexOf(look) < 0) look = look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'white';
+        d.look = look;
+        d.theme = look === 'dim' || look === 'dark' || look === 'black' ? 'dark' : 'light';
+        d.scheme = was[scheme] || scheme || 'green';
+      })();
     </script>
   </head>
   <body>

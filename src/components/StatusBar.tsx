@@ -1,74 +1,54 @@
-import React, { useEffect, useState } from 'react';
-import { useSessionStore } from '../state/sessionStore';
-import { formatCurrentMa, formatPowerW, formatMassG } from '../utils/units';
+import { ArrowDownToLine, Eye, FlipVertical2, LayoutGrid, Maximize, Zap } from 'lucide-react';
+import { CATALOG_BY_ID } from '../catalog';
+import { boardOf } from '../rocket/config';
+import { moodOf } from '../scene/mood';
+import { useApp, type Shell } from '../state/appStore';
+import { useSession } from '../state/sessionStore';
+import { Count } from './motion';
+import { EggPair, grams, hours, plural, Seg, Switch } from './bits';
 
-export const StatusBar: React.FC = () => {
-  const { project, analysis, issues, view, mode, wireStartPin } = useSessionStore();
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
+const SHELLS: { id: Shell; label: string }[] = [{ id: 'xray', label: 'See-through' }, { id: 'solid', label: 'Assembled' }, { id: 'open', label: 'Exploded' }];
 
-  useEffect(() => {
-    if (!project) return;
-    setSaveStatus('unsaved');
-    const timer = setTimeout(() => setSaveStatus('saved'), 1200);
-    return () => clearTimeout(timer);
-  }, [project?.modifiedAt]);
+/** The live controls while the circuit is powered: every switch. */
+function PowerStrip() {
+  const parts = useSession(s => s.project!.sheets[0].components), open = useApp(s => s.open), toggle = useApp(s => s.toggle);
+  const rows = parts.flatMap(c => {
+    const def = CATALOG_BY_ID[c.definitionId], on = !open.has(c.id);
+    return def?.switchKind ? [<button key={c.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => toggle('open', c.id)}><i className="dot" />{String(c.properties.label || def.name)} {on ? 'on' : 'off'}</button>] : [];
+  });
+  return rows.length ? <div className="strip" role="group" aria-label="Switches">{rows}</div> : null;
+}
 
-  if (!project || !analysis) return (
-    <div style={{ height: 24, borderTop: '1px solid var(--border-divider)', background: 'var(--bg-surface)', display: 'flex', alignItems: 'center', padding: '0 12px' }}>
-      <span style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>CircuitSpace — Rocket Avionics CAD</span>
-    </div>
-  );
-
-  const errCount = issues.filter(i => i.severity === 'error').length;
-  const warnCount = issues.filter(i => i.severity === 'warning').length;
-
-  const items: { label: string; value: string; color?: string }[] = [
-    { label: 'components', value: String(analysis.componentCount) },
-    { label: 'nets', value: String(analysis.netCount) },
-    { label: 'errors', value: String(errCount), color: errCount > 0 ? 'var(--status-error)' : undefined },
-    { label: 'warnings', value: String(warnCount), color: warnCount > 0 ? 'var(--status-warning)' : undefined },
-    { label: '', value: formatCurrentMa(analysis.totalNominalCurrentMa) },
-    { label: '', value: formatPowerW(analysis.totalPowerW) },
-    { label: '', value: formatMassG(analysis.totalMassGrams) },
-  ];
-
-  let hint = 'Select mode: Drag to select · Space+Drag to pan · Cmd+Scroll to zoom';
-  if (mode === 'place') hint = 'Place mode: Click on canvas to drop component · ESC to cancel';
-  if (mode === 'wire') {
-    hint = wireStartPin 
-      ? 'Wiring: Click a pin to connect · Click space to add corner · ESC to cancel' 
-      : 'Wiring: Click any pin to start routing a wire · ESC to cancel';
-  }
-
+export default function StatusBar() {
+  const mode = useApp(s => s.mode), power = useApp(s => s.power), shell = useApp(s => s.shell), flipped = useApp(s => s.flipped), flat = useApp(s => s.flat);
+  const project = useSession(s => s.project)!, a = useSession(s => s.report?.analysis);
+  const app = useApp.getState(), parts = project.sheets[0].components.length;
+  const errors = a?.errorCount ?? 0, warnings = a?.warningCount ?? 0;
+  const status = !parts ? 'No parts yet' : errors ? plural(errors, 'problem') : warnings ? plural(warnings, 'warning') : 'All checks passed';
+  const panel = boardOf(project).panel;
+  if (mode === 'fly') return null;
   return (
-    <div style={{
-      height: 24, borderTop: '1px solid var(--border-divider)',
-      background: 'var(--bg-surface)', display: 'flex', alignItems: 'center',
-      padding: '0 12px', gap: 1, flexShrink: 0,
-    }}>
-      <span style={{ fontSize: 10, color: 'var(--text-tertiary)', marginRight: 16 }}>
-        {hint}
-      </span>
-      {items.map((item, i) => (
-        <React.Fragment key={i}>
-          <span style={{
-            fontSize: 10, fontFamily: 'var(--font-mono)',
-            color: item.color ?? 'var(--text-secondary)',
-            padding: '0 6px',
-          }}>
-            {item.value}{item.label ? ` ${item.label}` : ''}
-          </span>
-          {i < items.length - 1 && (
-            <span style={{ color: 'var(--text-tertiary)', fontSize: 10 }}>·</span>
-          )}
-        </React.Fragment>
-      ))}
-      <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-tertiary)' }}>
-        {Math.round(view.zoom * 100)}%
-      </span>
-      <span style={{ marginLeft: 12, fontSize: 10, color: saveStatus === 'unsaved' ? 'var(--status-warning)' : 'var(--text-tertiary)' }}>
-        {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'unsaved' ? 'Unsaved' : '● Saved'}
-      </span>
-    </div>
+    <>
+      {mode === 'bench' && power && <PowerStrip />}
+      <div className={`dock in-${mode}`} role="toolbar" aria-label="View controls">
+        <button className="status" onClick={() => app.set({ tab: 'checks', sheet: 'right', selection: { parts: [], wires: [] } })} title="View all checks">
+          <span className="hop" key={moodOf(errors, warnings, parts, power)}><EggPair mood={moodOf(errors, warnings, parts, power)} size={30} /></span><span role="status">{status}</span>
+        </button>
+        <span className="divide" />
+        {mode === 'bench' && (
+          <>
+            <label className="power" title="Turn the circuit on or off (P)"><Zap size={18} strokeWidth={1.75} color={power ? 'var(--live)' : 'var(--ink-3)'} />Power<Switch hot label="Power" on={power} onChange={app.setPower} /></label>
+            <span className="divide" />
+          </>
+        )}
+        {mode !== 'rocket' && a && <><span className="fact"><b><Count still ms={450} to={a.totalMassGrams} format={grams} /></b></span><span className="fact"><b>{a.estimatedRuntimeHours == null && project.sheets[0].components.some(c => CATALOG_BY_ID[c.definitionId]?.isSource) ? 'No load' : a.estimatedRuntimeHours == null ? hours(null) : <Count still ms={450} to={a.estimatedRuntimeHours} format={hours} />}</b>{a.estimatedRuntimeHours != null ? ' of battery' : ''}</span><span className="divide fact" style={{ padding: 0 }} /></>}
+        {mode === 'rocket' && <><Seg value={shell} small role="group" aria-label="Rocket view">{SHELLS.map(s => <button key={s.id} aria-pressed={shell === s.id} onClick={() => app.set({ shell: s.id })}>{s.label}</button>)}</Seg><span className="divide" /></>}
+        {mode === 'bench' && !panel && <button className={`icon-btn extra${flipped ? ' on' : ''}`} title="Flip the sled (B)" aria-label="Flip the sled" aria-pressed={flipped} onClick={() => app.set({ flipped: !flipped })}><FlipVertical2 /></button>}
+        {mode === 'bench' && <button className="icon-btn extra" title="Arrange parts" aria-label="Arrange parts" disabled={!parts} onClick={() => { useSession.getState().arrange(); app.say('Parts arranged', { label: 'Undo', run: useSession.getState().undo }); }}><LayoutGrid /></button>}
+        {mode === 'schematic' && <button className="icon-btn" title="Clean up the schematic" aria-label="Clean up the schematic" disabled={!parts} onClick={() => { useSession.getState().tidySchematic(); app.move('home'); }}><LayoutGrid /></button>}
+        {mode === 'bench' && <button className="icon-btn extra" title="Top view (T)" aria-label="Top view" onClick={() => app.move('top')}><ArrowDownToLine /></button>}
+        <button className="icon-btn" title="Reset view (H)" aria-label="Reset view" onClick={() => app.move('home')}>{mode === 'schematic' || flat ? <Maximize /> : <Eye />}</button>
+      </div>
+    </>
   );
-};
+}

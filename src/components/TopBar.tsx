@@ -1,154 +1,93 @@
-import React, { useEffect, useCallback, useState } from 'react';
-import { useSessionStore } from '../state/sessionStore';
-import { useAppStore } from '../state/appStore';
-import { saveProject } from '../projects/db';
-import {
-  FileJson, Image, Camera, FileText, FileSpreadsheet,
-  Play, Save, Undo, Redo, LayoutDashboard,
-  PanelBottom, PanelLeft, Zap, HelpCircle
-} from 'lucide-react';
-import { HelpModal } from './HelpModal';
-import {
-  exportProjectJson, exportBomCsv, exportNetlistCsv,
-  exportPdfReport, exportSvg, exportPng
-} from '../export';
+import { useEffect, useRef, useState } from 'react';
+import { Boxes, CircleHelp, Download, FileJson, FileSpreadsheet, FileText, Image, MessageSquare, Network, PlaneTakeoff, Redo2, Rocket, Search, Share2, Undo2, Workflow } from 'lucide-react';
+import { useApp, type Mode } from '../state/appStore';
+import { useSession } from '../state/sessionStore';
+import { exportBomCsv, exportNetlistCsv, exportPdf, exportProjectJson, exportScenePng, exportSchematicSvg } from '../export';
+import { roleIn, useAccount } from '../cloud/account';
+import { goHome } from '../nav';
+import { Avatar, Me, show } from './People';
+import { Logo, Menu, Seg } from './bits';
 
-const AUTOSAVE_INTERVAL_MS = 30_000;
+export const MODES: { id: Mode; label: string; icon: typeof Boxes; ground: boolean }[] = [
+  { id: 'bench', label: 'Build', icon: Boxes, ground: true },
+  { id: 'schematic', label: 'Schematic', icon: Workflow, ground: true },
+  { id: 'rocket', label: 'Rocket', icon: Rocket, ground: false },
+  { id: 'fly', label: 'Flight', icon: PlaneTakeoff, ground: false },
+];
 
-export const TopBar: React.FC = () => {
-  const { project, historyIndex, history, undo, redo, recalculate, analysis } = useSessionStore();
-  const {
-    setScreen,
-    leftSidebarOpen, setLeftSidebarOpen,
-    bottomPanelOpen, setBottomPanelOpen,
-  } = useAppStore();
+export const EXPORTS = [
+  { id: 'pdf', label: 'Build sheet (PDF)', note: 'Schematic, wire list, parts, checks and launch checklist', icon: FileText, run: () => exportPdf(useSession.getState().project!) },
+  { id: 'png', label: '3D image (PNG)', note: 'An image of the current 3D view', icon: Image, run: () => exportScenePng(useSession.getState().project!) },
+  { id: 'svg', label: 'Schematic (SVG)', note: 'A vector drawing for reports and slides', icon: Workflow, run: () => exportSchematicSvg(useSession.getState().project!) },
+  { id: 'csv', label: 'Parts list (CSV)', note: 'Quantities, mass and typical prices', icon: FileSpreadsheet, run: () => exportBomCsv(useSession.getState().project!) },
+  { id: 'net', label: 'Netlist (CSV)', note: 'Every connection between pins', icon: Network, run: () => exportNetlistCsv(useSession.getState().project!) },
+  { id: 'json', label: 'CircuitSpace file (JSON)', note: 'A backup you can open in CircuitSpace later', icon: FileJson, run: () => exportProjectJson(useSession.getState().project!) },
+];
 
-  const [isHelpOpen, setIsHelpOpen] = useState(false);
+export async function runExport(run: () => void | Promise<void>) {
+  try { await run(); } catch (e) { useApp.getState().say(e instanceof Error ? e.message : 'The export failed. Please try again.'); }
+}
 
-  // Autosave
+function ExportMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!project) return;
-    const timer = setInterval(async () => {
-      await saveProject(project);
-    }, AUTOSAVE_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [project]);
-
-  // Manual save hotkey
-  const handleSave = useCallback(async () => {
-    if (project) await saveProject(project);
-  }, [project]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); handleSave(); }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [handleSave]);
-
-  const handleExport = (type: string) => {
-    if (!project) return;
-    const svgEl = document.querySelector('.schematic-svg') as SVGSVGElement | null;
-    switch (type) {
-      case 'json': exportProjectJson(project); break;
-      case 'bom': exportBomCsv(project); break;
-      case 'netlist': exportNetlistCsv(project); break;
-      case 'pdf': exportPdfReport(project, analysis, svgEl); break;
-      case 'svg': if (svgEl) exportSvg(svgEl, `${project.name}.svg`); break;
-      case 'png': if (svgEl) exportPng(svgEl, `${project.name}.png`); break;
-    }
-  };
-
+    if (!open) return;
+    ref.current?.querySelector<HTMLElement>('.menu button')?.focus();
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener('pointerdown', away);
+    return () => window.removeEventListener('pointerdown', away);
+  }, [open]);
   return (
-    <div style={{
-      height: 44, borderBottom: '1px solid var(--border-divider)',
-      background: 'var(--bg-panel)', display: 'flex', alignItems: 'center',
-      justifyContent: 'space-between', padding: '0 8px', flexShrink: 0, gap: 4,
+    <div ref={ref} style={{ position: 'relative' }} onKeyDown={e => {
+      if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus(); }
+      const all = Array.from(ref.current!.querySelectorAll<HTMLElement>('.menu button')), at = all.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus(); }
     }}>
-      {/* Left */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <button className="btn-icon" onClick={() => setScreen('dashboard')} title="Dashboard">
-          <LayoutDashboard size={17} />
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
-          <Zap size={16} color="var(--cs-accent)" />
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>CircuitSpace</span>
-        </div>
-        {project && (
-          <>
-            <div style={{ width: 1, height: 20, background: 'var(--border-divider)', margin: '0 6px' }} />
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {project.name}
-            </span>
-          </>
-        )}
-        <div style={{ width: 1, height: 20, background: 'var(--border-divider)', margin: '0 4px' }} />
-        <button className="btn-icon" onClick={handleSave} title="Save (⌘S)"><Save size={16} /></button>
-        <button className="btn-icon" onClick={undo} disabled={historyIndex <= 0} style={{ opacity: historyIndex <= 0 ? 0.3 : 1 }} title="Undo (⌘Z)"><Undo size={16} /></button>
-        <button className="btn-icon" onClick={redo} disabled={historyIndex >= history.length - 1} style={{ opacity: historyIndex >= history.length - 1 ? 0.3 : 1 }} title="Redo (⌘⇧Z)"><Redo size={16} /></button>
-      </div>
-
-      {/* Center */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button
-          className="btn btn-primary"
-          onClick={recalculate}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
-          title="Run Electrical Rules Check"
-        >
-          <Play size={13} /> Run ERC
-        </button>
-        <button className="btn-icon" onClick={() => setIsHelpOpen(true)} title="Help & Shortcuts">
-          <HelpCircle size={16} />
-        </button>
-      </div>
-
-      {/* Right */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <button
-          className={`btn-icon ${leftSidebarOpen ? 'active' : ''}`}
-          onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
-          title="Toggle sidebar"
-        >
-          <PanelLeft size={17} />
-        </button>
-        <button
-          className={`btn-icon ${bottomPanelOpen ? 'active' : ''}`}
-          onClick={() => setBottomPanelOpen(!bottomPanelOpen)}
-          title="Toggle bottom panel"
-        >
-          <PanelBottom size={17} />
-        </button>
-        <div style={{ width: 1, height: 20, background: 'var(--border-divider)', margin: '0 4px' }} />
-        {/* Export buttons */}
-        <div style={{ display: 'flex', background: 'var(--bg-surface)', border: '1px solid var(--border-divider)', borderRadius: 4, overflow: 'hidden' }}>
-          {[
-            { label: 'JSON', icon: <FileJson size={12} />, type: 'json', title: 'Export project JSON (.cspace.json)' },
-            { label: 'BOM', icon: <FileSpreadsheet size={12} />, type: 'bom', title: 'Export Bill of Materials (CSV)' },
-            { label: 'Net', icon: <FileText size={12} />, type: 'netlist', title: 'Export Netlist (CSV)' },
-            { label: 'SVG', icon: <Image size={12} />, type: 'svg', title: 'Export SVG schematic' },
-            { label: 'PNG', icon: <Camera size={12} />, type: 'png', title: 'Export PNG image' },
-            { label: 'PDF', icon: <FileText size={12} />, type: 'pdf', title: 'Generate PDF report', accent: true },
-          ].map((btn, i) => (
-            <button
-              key={btn.type}
-              onClick={() => handleExport(btn.type)}
-              title={btn.title}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 4, padding: '0 8px', height: 28,
-                background: 'transparent', border: 'none', borderLeft: i > 0 ? '1px solid var(--border-divider)' : 'none',
-                cursor: 'pointer', fontSize: 11, color: btn.accent ? 'var(--cs-accent)' : 'var(--text-secondary)',
-              }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-surface-hover)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-            >
-              {btn.icon} {btn.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {isHelpOpen && <HelpModal onClose={() => setIsHelpOpen(false)} />}
+      <button className="btn" aria-label="Export" title="Export" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Download /><span className="hide-lg">Export</span></button>
+      {open && <Menu>{EXPORTS.map(x => <button key={x.id} role="menuitem" onClick={() => { setOpen(false); void runExport(x.run); }}><x.icon />{x.label}<small>{x.note}</small></button>)}</Menu>}
     </div>
   );
-};
+}
+
+/** A new design has to reach the account before it can be shared. */
+export async function openShare() {
+  const { project, link } = useSession.getState();
+  if (!project) return;
+  if (link) await link.flush(true);
+  show({ kind: 'share', id: project.id });
+}
+
+export default function TopBar() {
+  const readOnly = useSession(s => s.readOnly), here = useAccount(s => s.here), open = useAccount(s => s.open), notes = useApp(s => s.notes), waiting = useAccount(s => s.notes.filter(n => !n.done).length);
+  const mode = useApp(s => s.mode), project = useSession(s => s.project)!, saved = useSession(s => s.saved);
+  const canUndo = useSession(s => s.past.length > 0), canRedo = useSession(s => s.future.length > 0);
+  const app = useApp.getState(), session = useSession.getState();
+  return (
+    <header className="topbar">
+      <div>
+        <a className="logo" href="/" title="Back to my designs" onClick={e => { e.preventDefault(); void goHome(); }}><Logo /></a>
+        <input className="name-input" aria-label="Design name" value={project.name} maxLength={80} readOnly={readOnly} onChange={e => session.edit(p => ({ ...p, name: e.target.value }), 'name')}
+          onBlur={e => { if (!e.target.value.trim()) session.edit(p => ({ ...p, name: 'Untitled design' })); session.settle(); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <span className={`saved${!readOnly && saved === 'failed' ? ' failed' : ''}${readOnly || saved === 'failed' || saved === 'offline' ? ' loud' : ''}`} role="status">{readOnly ? 'View only' : saved === 'saving' ? 'Saving' : saved === 'failed' ? 'Could not save your changes' : saved === 'offline' ? 'Offline, changes will sync later' : 'Saved'}</span>
+      </div>
+      <div>
+        <Seg value={mode} role="tablist" aria-label="View">
+          {MODES.filter(m => project.ruleSet !== 'ground' || m.ground).map(m => <button key={m.id} role="tab" aria-selected={mode === m.id} aria-label={m.label} onClick={() => app.setMode(m.id)}><m.icon /><span>{m.label}</span></button>)}
+        </Seg>
+      </div>
+      <div>
+        <button className="icon-btn" title="Undo (⌘Z)" aria-label="Undo" disabled={!canUndo} onClick={session.undo}><Undo2 /></button>
+        <button className="icon-btn hide-xs" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!canRedo} onClick={session.redo}><Redo2 /></button>
+        <span className="divide hide-sm" />
+        <button className="icon-btn" title="Search (⌘K)" aria-label="Search" onClick={() => app.set({ palette: true })}><Search /></button>
+        <button className="icon-btn hide-sm" title="Help and shortcuts (?)" aria-label="Help and shortcuts" onClick={() => app.set({ help: true })}><CircleHelp /></button>
+        {open && roleIn(open) && <button className={`icon-btn${notes ? ' on' : ''}`} title="Notes" aria-label={waiting ? `Notes, ${waiting} open` : 'Notes'} aria-pressed={notes} onClick={() => { if (mode === 'rocket' || mode === 'fly') app.setMode('bench'); app.set({ notes: !notes, sheet: notes ? null : 'right' }); }}><MessageSquare />{waiting > 0 && <i className="count-dot">{waiting}</i>}</button>}
+        <ExportMenu />
+        {here.length > 0 && <span className="faces" style={{ marginLeft: 6 }} role="group" aria-label={`Also viewing: ${here.map(p => p.name).join(', ')}`}>{here.slice(0, 4).map(p => <Avatar key={p.id} id={p.id} name={p.name} title={`${p.name} is viewing this design`} />)}</span>}
+        {!(readOnly && !(open && roleIn(open))) && <button className="btn primary" aria-label="Share" title="Share" onClick={() => void openShare()}><Share2 /><span className="hide-md">Share</span></button>}
+        <span style={{ marginLeft: 4 }} className="hide-xs"><Me /></span>
+      </div>
+    </header>
+  );
+}

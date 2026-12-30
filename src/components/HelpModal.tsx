@@ -1,88 +1,25 @@
-import React from 'react';
-import { X, MousePointer2, Move, ZoomIn, PenTool } from 'lucide-react';
+import { ARC } from '../rocket/config';
+import { useApp } from '../state/appStore';
+import { Dialog } from './bits';
 
-interface Props {
-  onClose: () => void;
-}
+const mac = typeof navigator !== 'undefined' && /Mac|iP/.test(navigator.platform);
+const mod = mac ? '⌘' : 'Ctrl';
+const KEYS: [string, string[]][] = [
+  ['Search', [mod, 'K']], ['Undo', [mod, 'Z']], ['Redo', [mod, '⇧', 'Z']], ['Duplicate', [mod, 'D']], ['Delete', ['⌫']], ['Rotate 90°', ['R']],
+  ['Zoom to selection', ['F']], ['Reset view', ['H']], ['Top view', ['T']], ['Flip the sled', ['B']], ['Turn power on or off', ['P']], ['Launch or pause', ['Space']],
+  ['Build, Schematic, Rocket, Flight', ['1', '2', '3', '4']], ['Cancel or deselect', ['Esc']],
+];
 
-export const HelpModal: React.FC<Props> = ({ onClose }) => {
+export default function HelpModal() {
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      background: 'rgba(0,0,0,0.5)', zIndex: 1000,
-      display: 'flex', alignItems: 'center', justifyContent: 'center'
-    }} onClick={onClose}>
-      <div style={{
-        background: 'var(--bg-panel)', border: '1px solid var(--border-divider)',
-        borderRadius: 8, padding: 24, width: 500, maxWidth: '90vw',
-        boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-        display: 'flex', flexDirection: 'column', gap: 16
-      }} onClick={e => e.stopPropagation()}>
-        
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-divider)', paddingBottom: 12 }}>
-          <h2 style={{ fontSize: 16, margin: 0, color: 'var(--text-primary)' }}>CircuitSpace Quick Guide</h2>
-          <button className="btn-icon" onClick={onClose}><X size={18} /></button>
+    <Dialog title="Help" wide onClose={() => useApp.getState().set({ help: false })}>
+      <div className="stack" style={{ gap: 20 }}>
+        <div className="keys" style={{ gap: '14px 32px' }}>
+          {[['Adding parts', 'Click a part in the list to place it on the sled and connect the wires it needs. You can also drag it from the list to the exact spot where you want it.'], ['Connecting wires', 'Click a pin and drag to another pin to connect them. While you drag, pins that are safe to connect are marked with a green ring.'], ['Moving the view', 'Drag the background to rotate the view, scroll to zoom in and out, and drag with the right mouse button to pan.'], ['Testing the circuit', 'Turn on the power and click the switches to see how the circuit behaves. Lights and screens respond the way they would on the real board.'], ['Fitting the rocket', 'The Rocket view shows your electronics inside the airframe, along with the total mass and the stability margin. You can change the size of the tubes and fins there.'], ['Simulating a flight', 'In the Flight view, tune the rocket for your target altitude and press Launch. After a real flight, add it to the log to make the simulation more accurate.'], ['Working with a team', 'Click Share to invite teammates or add a design to your team. You can edit the same design at the same time and leave notes on individual parts.'], ['Sharing publicly', 'Turn on the public link to let anyone view a design without an account. People with the link can look around and run a flight, but they cannot make changes.']].map(([t, d]) => <section key={t}><h3 style={{ fontSize: 16 }}>{t}</h3><p style={{ fontSize: 14, color: 'var(--ink-2)' }}>{d}</p></section>)}
         </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
-          <p style={{ margin: 0 }}>Welcome to CircuitSpace. Here are the essential controls for the schematic editor:</p>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '24px 1fr', gap: 12, alignItems: 'start' }}>
-            <MousePointer2 size={16} color="var(--text-primary)" style={{ marginTop: 2 }} />
-            <div>
-              <strong style={{ color: 'var(--text-primary)' }}>Selection (V)</strong>
-              <div style={{ marginTop: 4 }}>
-                Click to select a component or wire. Shift-click to add to selection.<br/>
-                Drag the background to create a selection box.<br/>
-                Press <strong>Delete</strong> to remove selected items.
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '24px 1fr', gap: 12, alignItems: 'start' }}>
-            <Move size={16} color="var(--text-primary)" style={{ marginTop: 2 }} />
-            <div>
-              <strong style={{ color: 'var(--text-primary)' }}>Moving & Panning</strong>
-              <div style={{ marginTop: 4 }}>
-                Drag selected components to move them.<br/>
-                Hold <strong>Spacebar</strong> or use the <strong>Middle Mouse Button</strong> and drag the canvas to pan.
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '24px 1fr', gap: 12, alignItems: 'start' }}>
-            <ZoomIn size={16} color="var(--text-primary)" style={{ marginTop: 2 }} />
-            <div>
-              <strong style={{ color: 'var(--text-primary)' }}>Zooming</strong>
-              <div style={{ marginTop: 4 }}>
-                Use <strong>Cmd + Scroll</strong> (Mac) or <strong>Ctrl + Scroll</strong> (Windows) to zoom in and out.
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '24px 1fr', gap: 12, alignItems: 'start' }}>
-            <PenTool size={16} color="var(--text-primary)" style={{ marginTop: 2 }} />
-            <div>
-              <strong style={{ color: 'var(--text-primary)' }}>Wiring (W)</strong>
-              <div style={{ marginTop: 4 }}>
-                1. Press W or click a pin to start wiring.<br/>
-                2. Click on empty space to add a corner.<br/>
-                3. Click another pin or wire to finish.<br/>
-                4. Press <strong>ESC</strong> to cancel at any time.
-              </div>
-            </div>
-          </div>
-          
-          <div style={{ background: 'var(--bg-surface)', padding: 12, borderRadius: 4, marginTop: 8, border: '1px solid var(--border-divider)' }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Pro Tip: Command Palette</strong>
-            <p style={{ margin: '4px 0 0 0' }}>Press <strong>Cmd + K</strong> (or Ctrl + K) to quickly search for tools, export options, or settings without using the menus.</p>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-          <button className="btn btn-primary" onClick={onClose}>Got it</button>
-        </div>
+        <section><h3 style={{ fontSize: 16, marginBottom: 4 }}>Keyboard shortcuts</h3><div className="keys">{KEYS.map(([t, k]) => <div key={t}><span>{t}</span><span>{k.map(x => <kbd key={x}>{x}</kbd>)}</span></div>)}</div></section>
+        <section><h3 style={{ fontSize: 16 }}>Where our numbers come from</h3><p style={{ fontSize: 14, color: 'var(--ink-2)' }}>The ARC checks are based on the <a href={ARC.rulesUrl} target="_blank" rel="noreferrer">2027 rules</a> and the <a href={ARC.handbookUrl} target="_blank" rel="noreferrer">team handbook</a>, and motor data comes from the <a href={ARC.motorsUrl} target="_blank" rel="noreferrer">NAR approved motor list</a>. Stability is calculated with the Barrowman method. Motor casing mass, thrust curves and any part figures marked as typical are estimates, so you should always weigh your finished rocket and test it before a scored flight. CircuitSpace is not affiliated with ARC, AIA or NAR.</p></section>
       </div>
-    </div>
+    </Dialog>
   );
-};
+}

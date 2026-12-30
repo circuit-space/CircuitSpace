@@ -1,90 +1,111 @@
 # CircuitSpace
 
-**Rocket avionics CAD with 60+ components, 25+ electrical checks, live voltage/current/power/mass analysis & 8 design templates. Build, validate and export BOMs, netlists, reports & schematics in 6 formats.**
+CircuitSpace is an online tool for designing and testing model rocket electronics in 3D. It is made for student rocketry teams, especially those competing in the [American Rocketry Challenge](https://rocketrychallenge.org/).
 
-CircuitSpace is a domain-specific engineering tool tailored for safe, low-voltage rocket/aerospace avionics, sensing, telemetry, data logging, and electromechanical control. It specializes in system-level DC analysis and mass/power budgeting to provide rigorous validation of your designs.
+You can use it at [circuitspace.vercel.app](https://circuitspace.vercel.app/) with a free account.
 
-![CircuitSpace Workspace](./docs/screenshot.png) *(Note: Please build the project to view the interface.)*
+![The CircuitSpace editor with a wired flight recorder on the sled](public/og.jpg)
 
-## 🚀 Features
+## Features
 
-- **Dense but intuitive engineering workflow**: Modeled after professional CAD applications (e.g. KiCad) with robust interaction patterns like drag-to-move, box selection, undo/redo, and orthogonal wiring.
-- **Meaningful calculations**: Real-time evaluation of mass, nominal/peak power, regulator utilization, voltage drops, and battery runtime.
-- **Serious design validation**: 25+ real Electrical Rules Checks (ERC) covering everything from floating inputs and I2C address collisions to regulator overloads and power budget limits.
-- **Project persistence**: Work in your browser with full local IndexedDB persistence, auto-saving, and portable `.cspace.json` files.
-- **Large structured component library**: 60+ realistic aerospace and general electronics components ranging from IMUs and telemetry radios to LiPo batteries and buck/boost regulators.
-- **Useful exports**: Generate 6 distinct export formats, including a robust PDF Design Report, CSV Bill of Materials (BOM), CSV Netlist, SVG/PNG schematics, and raw JSON.
+### Build a circuit in 3D
 
-## ⚡ Live Analysis Engine
+Choose from 73 parts and place them on a sled at their real size. CircuitSpace connects the power, ground and data wires for you, and you can move anything or draw your own wires. When you turn on the power, you can see which parts are running and how much current they use. The schematic is drawn as you work, and you can edit the circuit from either view.
 
-CircuitSpace's non-SPICE DC analysis engine continuously computes:
-- Regulated bus voltages and headroom limits
-- Estimated nominal and peak current consumption
-- Regulator thermal/current loading and efficiency losses
-- Battery runtime estimation (with reserve percentage)
-- Overall mass and system power totals against project budgets
+### Check your design
 
-## 🔍 Validation (Electrical Rules Check)
+CircuitSpace runs 44 checks on your wiring, voltages, current, battery life, fit, stability, descent speed and ARC 2027 rules. Each problem comes with an explanation, and many can be fixed with one click.
 
-The comprehensive ERC system evaluates the component net graph in real-time. Checks include:
-- Required pins left unconnected or dangling wires
-- Ground/power pins lacking valid source paths
-- Power-to-ground and direct-source short circuits
-- Output-to-output contention and logic voltage mismatches
-- Regulator input outside allowed range or insufficient headroom
-- Connector and switch current limits exceeded
-- Conflicting net labels and duplicate reference designators
+### Fit it into a rocket and fly it
 
-## 🛠️ Editor Workflow
+Change the tubes, fins, vent holes and eggs, and see how the center of gravity, the center of pressure and the stability margin respond. Then simulate a launch with any of 43 motors in your own wind, temperature and field elevation. CircuitSpace can find the ballast, delay and parachute size that bring the rocket closest to your target, and you can record real flights next to the prediction.
 
-The workspace is a fully interactive SVG-based schematic editor:
-- **Grid Snapping**: Components and wires align to an adjustable grid.
-- **Orthogonal Wiring**: Professional L-shaped wire routing with dynamic junction dots.
-- **Navigation**: Mouse-wheel zoom centered on cursor, space-drag panning, zoom-to-fit, and minimap.
-- **Command Palette**: Press `Cmd/Ctrl + K` to access quick actions and settings.
-- **Keyboard Shortcuts**: Native-feeling bindings for Select All, Delete, Undo (`Cmd+Z`), Redo (`Cmd+Shift+Z`), Duplicate (`Cmd+D`), and Save (`Cmd+S`).
+### Take it to the workshop
 
-## 📦 Setup & Development
+Export a PDF build sheet with the schematic, wire cutting list, parts list and launch checklist. You can also download a 3D picture, an SVG schematic, a CSV parts list, a CSV netlist or the design file.
 
-CircuitSpace is built with **React**, **TypeScript**, and **Vite**, utilizing a centralized `Zustand` store for performance and state management.
+### Work as a team
+
+Create a team for your school or club and invite people with a link. Admins manage the team, editors change designs, and viewers can look at designs and leave notes. Several people can edit the same design at the same time, and changes made offline are combined when the connection returns.
+
+You can also share a single design with a public link. Anyone can open the link, turn on the power and run a flight without an account. Making a copy requires an account.
+
+### Learn how it works
+
+CircuitSpace includes 8 templates that are already wired and 3 tutorials for people who have never built a circuit.
+
+## Scope and safety
+
+CircuitSpace is designed for safe avionics and telemetry.
+
+> Do **NOT** use this software to model or implement pyrotechnic igniters, deployment-charge firing circuits, explosive devices, propulsion control, or similar hazardous systems.
+
+The app does not include parts, outputs or templates for any of these, and an automated test enforces this. Commercial altimeters are included only as flight recorders.
+
+Always follow the [NAR safety code](https://www.nar.org/model-rocket-safety-code) and the instructions that came with your motor. The simulation helps you plan a flight, but it does not replace test flights or the advice of your mentor.
+
+## Sources and accuracy
+
+| Part of the app | Source |
+| --- | --- |
+| Contest rules and scoring | [ARC 2027 rules](https://www.rocketrychallenge.org/resource/2027-american-rocketry-challenge-rules/) and [team handbook](https://www.rocketrychallenge.org/resource/2027-team-handbook/) |
+| Circuit | DC nodal analysis of the steady state, which does not include switching noise or start-up behavior |
+| Stability | Barrowman equations |
+| Flight | Two-dimensional simulation with drag, wind and air density |
+
+Some values are estimates. Each part states whether its figures were published by the manufacturer or are typical for that kind of part. Motor thrust curves are shaped to match the published totals, and empty casing masses are estimated. Please confirm important values with your own parts and a scale.
+
+CircuitSpace is not a replacement for a SPICE simulator or a circuit board layout tool.
+
+## Development
 
 ```bash
-# Install dependencies
 npm install
-
-# Run the development server
 npm run dev
-
-# Build for production
-npm run build
-
-# Run engineering logic tests
-npm run test
 ```
 
-## 🏗️ Architecture
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the app at a local address |
+| `npm test` | Runs the circuit, design, flight and merging tests |
+| `npm run dev:emulators` | Starts a local version of Firebase, which requires Java |
+| `npm run dev:local` | Starts the app with the local version of Firebase, so test accounts never reach the real project |
+| `npm run test:rules` | Tests the access rules |
+| `npm run deploy:rules` | Publishes `firestore.rules` to the Firebase project |
+| `npm run build` | Type-checks and builds into `dist` |
+
+Built with React, TypeScript, Vite, Zustand, three.js and Firebase.
 
 ```mermaid
 graph TD
-    UI[React AppShell] --> Zustand(Zustand State Store)
-    Zustand --> History[History & Undo/Redo]
-    Zustand --> IDB[(IndexedDB Projects)]
-    
-    Zustand --> Editor[Schematic SVG Editor]
-    Editor --> NetGraph(NetGraph Builder)
-    NetGraph --> Validation[ERC Validation Engine]
-    NetGraph --> Analysis[DC Analysis & Mass Engine]
-    
-    Validation --> UI
-    Analysis --> UI
+    UI[Interface] --> Session[Session store: design, undo, autosave]
+    Scene[3D scene: build, rocket, flight] --> Session
+    Schematic[Schematic editor] --> Session
+    Session --> Live[Live sync: merge, presence, notes]
+    Live --> Cloud[(Firebase)]
+    Session --> Checks[Checks and fixes]
+    Checks --> Circuit[Circuit solver]
+    Checks --> Flight[Flight simulation and stability]
+    Checks --> Rules[ARC 2027 rules]
 ```
 
-## ⚠️ Limitations & Scope
+| Folder | Contents |
+| --- | --- |
+| `src/catalog` | Parts, their pins and their 3D dimensions |
+| `src/electrical` | Circuit solver, auto-wiring, layout and wire lengths |
+| `src/rocket` | Motors, stability, flight simulation and preflight checklist |
+| `src/validation` | Every check, and the fixes behind its buttons |
+| `src/scene` | The 3D build, rocket and flight views |
+| `src/cloud` | Accounts, teams, sharing and live sync |
 
-**CircuitSpace is designed for safe avionics and telemetry.**
-> Do **NOT** use this software to model or implement pyrotechnic igniters, deployment-charge firing circuits, explosive devices, propulsion control, or similar hazardous systems.
+After changing a part or a template, run `npm run dev` and open `/#shots` to redraw its picture. The visual design is described in [docs/design.md](docs/design.md).
 
-While CircuitSpace provides detailed power/mass budgeting and DC rule validation, it is **not** an analog SPICE simulator or a PCB layout tool. Always verify component datasheets and test physical circuits safely.
+## Accounts and data
 
-## 📝 License
-MIT License
+Accounts and designs are stored in the Firebase project `circuitspace`, which uses Authentication and Firestore. An account is required to create, edit, import or copy a design. Firebase is loaded the first time it is needed, so the home page opens without it.
+
+Access is controlled by `firestore.rules` and tested in `src/cloud/__tests__/access.rules.ts`. The settings in `src/cloud/firebase.ts` only identify the project and are meant to be public.
+
+## Copyright
+
+© 2026 CircuitSpace. All rights reserved. This code may not be copied, modified, distributed or used without written permission.

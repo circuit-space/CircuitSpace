@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// Who can do what in CircuitSpace.
+//
+//   users/{uid}      A person's own settings. Nobody else can read them.
+//   teams/{id}       Name and members. Captains ('owner') manage people.
+//   designs/{id}     One rocket's electronics. Open to its own people, to its
+//                    team, and to anyone at all once `public` is on.
+//   invites/{code}   A link that lets the person holding it join.
+//
+// Nobody can add someone else to anything. People join themselves, and only by
+// showing a live invite, which they leave in `joins` in the same write.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function next() { return request.resource.data; }
+    function text(v, most) { return v is string && v.size() <= most; }
+    function name(v, most) { return text(v, most) && v.size() > 0; }
+    function changed() { return next().diff(resource.data).affectedKeys(); }
+
+    function teamRole(id) { return id == null ? 'none' : get(/databases/$(database)/documents/teams/$(id)).data.roles.get(me(), 'none'); }
+
+    // Every person listed has exactly one role
+    function people(d) {
+      return d.uids is list && d.uids.size() > 0 && d.uids.size() <= 100
+        && d.roles is map && d.roles.keys().toSet() == d.uids.toSet()
+        && d.roles[d.ownerId] == 'owner';
+    }
+
+    // Adds only yourself, with the role the invite gives
+    function joining(kind, id, join) {
+      let invite = get(/databases/$(database)/documents/invites/$(getAfter(join).data.code)).data;
+      return !(me() in resource.data.uids)
+        && next().uids == resource.data.uids.concat([me()]) && next().uids.size() <= 100
+        && next().roles.diff(resource.data.roles).affectedKeys().hasOnly([me()])
+        && next().roles[me()] == invite.role
+        && invite.kind == kind && invite.target == id && invite.expiresAt > request.time;
+    }
+    // Removes only yourself
+    function leaving() {
+      return me() in resource.data.uids && me() != resource.data.ownerId
+        && next().uids == resource.data.uids.removeAll([me()])
+        && next().roles.keys().toSet() == next().uids.toSet()
+        && next().roles.diff(resource.data.roles).affectedKeys().hasOnly([me()]);
+    }
+
+    match /users/{uid} {
+      allow read, delete: if signedIn() && me() == uid;
+      allow create, update: if signedIn() && me() == uid
+        && next().keys().hasOnly(['name', 'look', 'scheme', 'createdAt'])
+        && name(next().name, 60) && text(next().get('look', ''), 12) && text(next().get('scheme', ''), 20);
+    }
+
+    match /teams/{id} {
+      function valid() {
+        return next().keys().hasOnly(['name', 'program', 'place', 'scheme', 'ownerId', 'uids', 'roles', 'names', 'createdAt'])
+          && name(next().name, 60) && text(next().program, 40) && text(next().place, 80) && text(next().scheme, 20)
+          && people(next()) && next().names is map && next().names.keys().toSet() == next().uids.toSet();
+      }
+      function onlyMyName() { return next().names.diff(resource.data.names).affectedKeys().hasOnly([me()]) && (!(me() in next().names) || name(next().names[me()], 60)); }
+
+      allow read: if signedIn() && me() in resource.data.uids;
+      allow create: if signedIn() && valid() && next().ownerId == me() && next().uids == [me()] && name(next().names[me()], 60) && next().createdAt == request.time;
+      allow update: if signedIn() && valid() && next().createdAt == resource.data.createdAt && (
+        (resource.data.roles.get(me(), '') == 'owner' && resource.data.uids.hasAll(next().uids)
+          && (next().ownerId == resource.data.ownerId || resource.data.ownerId == me()))
+        || (changed().hasOnly(['names']) && me() in resource.data.uids && onlyMyName())
+        || (next().ownerId == resource.data.ownerId && changed().hasOnly(['uids', 'roles', 'names']) && onlyMyName()
+          && (leaving() || joining('team', id, /databases/$(database)/documents/teams/$(id)/joins/$(me()))))
+      );
+      allow delete: if signedIn() && resource.data.ownerId == me();
+
+      match /joins/{uid} {
+        allow create, update: if signedIn() && me() == uid && next().keys().hasOnly(['code']) && text(next().code, 40);
+        allow delete: if signedIn() && me() == uid;
+      }
+    }
+
+    match /designs/{id} {
+      function role(d) { return d.roles.get(me(), 'none'); }
+      function sees(d) { return signedIn() && (me() in d.uids || teamRole(d.teamId) != 'none'); }
+      function edits(d) { return signedIn() && (role(d) in ['owner', 'editor'] || teamRole(d.teamId) in ['owner', 'editor']); }
+      function manages(d) { return signedIn() && (role(d) == 'owner' || teamRole(d.teamId) == 'owner'); }
+      function valid() {
+        return next().keys().hasOnly(['name', 'ruleSet', 'content', 'thumb', 'parts', 'problems', 'ownerId', 'teamId', 'uids', 'roles', 'public', 'credit', 'createdAt', 'updatedAt', 'updatedBy'])
+          && name(next().name, 80) && next().ruleSet in ['arc2027', 'sport', 'ground']
+          && next().content is map && next().content.keys().size() <= 20
+          && text(next().thumb, 150000) && text(next().credit, 80) && next().public is bool
+          && next().parts is int && next().problems is int
+          && people(next()) && next().createdAt == (resource == null ? request.time : resource.data.createdAt)
+          && next().updatedBy is string;
+      }
+      function signed() { return next().updatedBy == me() && next().updatedAt == request.time; }
+
+      allow get: if resource.data.public == true || sees(resource.data);
+      allow list: if sees(resource.data);
+      allow create: if signedIn() && valid() && signed() && next().ownerId == me() && next().uids == [me()] && next().public == false
+        && (next().teamId == null || teamRole(next().teamId) in ['owner', 'editor']);
+      allow update: if signedIn() && valid() && next().ownerId == resource.data.ownerId && (
+        (changed().hasOnly(['name', 'ruleSet', 'content', 'thumb', 'parts', 'problems', 'updatedAt', 'updatedBy']) && signed() && edits(resource.data))
+        || (changed().hasOnly(['teamId', 'uids', 'roles', 'public', 'credit']) && manages(resource.data) && resource.data.uids.hasAll(next().uids)
+          && (next().teamId == resource.data.teamId || next().teamId == null || teamRole(next().teamId) in ['owner', 'editor']))
+        || (changed().hasOnly(['uids', 'roles'])
+          && (leaving() || joining('design', id, /databases/$(database)/documents/designs/$(id)/joins/$(me()))))
+      );
+      allow delete: if manages(resource.data);
+
+      function parent() { return get(/databases/$(database)/documents/designs/$(id)).data; }
+
+      match /joins/{uid} {
+        allow create, update: if signedIn() && me() == uid && next().keys().hasOnly(['code']) && text(next().code, 40);
+        allow delete: if signedIn() && me() == uid;
+      }
+      // Names of people added one by one, kept out of the public document
+      match /people/{uid} {
+        allow read: if sees(parent());
+        allow create, update: if signedIn() && me() == uid && next().keys().hasOnly(['name']) && name(next().name, 60) && me() in getAfter(/databases/$(database)/documents/designs/$(id)).data.uids;
+        allow delete: if signedIn() && (me() == uid || manages(parent()));
+      }
+      // Who has it open, and what they are holding
+      match /presence/{uid} {
+        allow read: if sees(parent());
+        allow create, update: if sees(parent()) && me() == uid && next().keys().hasOnly(['name', 'mode', 'picked', 'at'])
+          && name(next().name, 60) && text(next().mode, 12) && next().picked is list && next().picked.size() <= 20 && next().at == request.time;
+        allow delete: if signedIn() && (me() == uid || manages(parent()));
+      }
+      match /notes/{note} {
+        function valid() { return next().keys().hasOnly(['uid', 'name', 'text', 'part', 'done', 'at']) && name(next().text, 1000) && text(next().part, 60) && next().done is bool; }
+        allow read: if sees(parent());
+        allow create: if sees(parent()) && valid() && next().uid == me() && name(next().name, 60) && next().done == false && next().at == request.time;
+        allow update: if sees(parent()) && valid() && ((resource.data.uid == me() && changed().hasOnly(['text', 'done'])) || (edits(parent()) && changed().hasOnly(['done'])));
+        allow delete: if signedIn() && ((sees(parent()) && resource.data.uid == me()) || manages(parent()));
+      }
+    }
+
+    match /invites/{code} {
+      function runs(kind, target) {
+        return kind == 'team' ? teamRole(target) == 'owner'
+          : kind == 'design' && (get(/databases/$(database)/documents/designs/$(target)).data.roles.get(me(), 'none') == 'owner'
+            || teamRole(get(/databases/$(database)/documents/designs/$(target)).data.teamId) == 'owner');
+      }
+      // Holding the code is what proves you were invited, so codes cannot be listed by strangers
+      allow get: if true;
+      allow list: if signedIn() && resource.data.by == me();
+      allow create: if signedIn() && next().keys().hasOnly(['kind', 'target', 'title', 'role', 'by', 'byName', 'expiresAt'])
+        && code.size() >= 16 && next().by == me() && next().role in ['editor', 'viewer'] && text(next().title, 80) && text(next().byName, 60)
+        && next().expiresAt is timestamp && next().expiresAt > request.time && next().expiresAt < request.time + duration.value(31, 'd')
+        && runs(next().kind, next().target);
+      allow delete: if signedIn() && (resource.data.by == me() || runs(resource.data.kind, resource.data.target));
+    }
+  }
+}

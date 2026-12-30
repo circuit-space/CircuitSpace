@@ -1,426 +1,173 @@
-import React, { useRef, useCallback, useEffect, useState } from 'react';
-import { useSessionStore } from '../state/sessionStore';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CATALOG_BY_ID } from '../catalog';
-import type { ComponentInstance } from '../types';
+import { pinMatch, type PinRef } from '../electrical/autowire';
+import { useApp } from '../state/appStore';
+import { useSession } from '../state/sessionStore';
+import { boxOf, bounds, Joints, PartSymbol, pathData, pinPoint, routeAll, SCREEN, WirePath } from './drawing';
+import { inkOf, useAccount } from '../cloud/account';
 
-const GRID = 20; // pixels per grid unit at zoom=1
+interface View { x: number; y: number; k: number }
 
-function snap(v: number): number {
-  return Math.round(v / GRID) * GRID;
-}
+export default function SchematicCanvas() {
+  const here = useAccount(s => s.here);
+  const sheet = useSession(s => s.project!.sheets[0]);
+  const selection = useApp(s => s.selection), wiring = useApp(s => s.wiring), hoverWire = useApp(s => s.hoverWire), hoverPin = useApp(s => s.hoverPin), camera = useApp(s => s.camera);
+  const ref = useRef<SVGSVGElement>(null);
+  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  const [tip, setTip] = useState<[number, number] | null>(null);
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const routes = useMemo(() => routeAll(sheet), [sheet]);
+  const live = useRef(view); live.current = view;
 
-interface PinPos {
-  x: number;
-  y: number;
-  pinId: string;
-  componentId: string;
-  label: string;
-}
+  const fit = () => {
+    const el = ref.current; if (!el) return;
+    const { width, height } = el.getBoundingClientRect(), side = width > 1240 ? 344 : width > 1020 ? 316 : 16, foot = width > 1020 ? 90 : 140;
+    const b = bounds(sheet), k = Math.min((width - side * 2) / (b.x1 - b.x0), (height - foot - 40) / (b.y1 - b.y0), 2.1);
+    setView({ k, x: width / 2 - ((b.x0 + b.x1) / 2) * k, y: (height - foot + 20) / 2 - ((b.y0 + b.y1) / 2) * k });
+  };
+  useEffect(fit, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!camera.n) return;
+    if (camera.move !== 'focus') { fit(); return; }
+    const c = sheet.components.find(x => x.id === useApp.getState().selection.parts[0]), def = c && CATALOG_BY_ID[c.definitionId], el = ref.current;
+    if (!c || !def || !el) return;
+    const b = boxOf(c, def), r = el.getBoundingClientRect(), k = Math.max(1.4, live.current.k);
+    setView({ k, x: r.width / 2 - ((b.x0 + b.x1) / 2) * k, y: r.height / 2 - ((b.y0 + b.y1) / 2) * k });
+  }, [camera]); // eslint-disable-line react-hooks/exhaustive-deps
 
-function getComponentPins(comp: ComponentInstance): PinPos[] {
-  const def = CATALOG_BY_ID[comp.definitionId];
-  if (!def) return [];
-  return def.pins.map(pin => ({
-    x: comp.x * GRID + pin.x * GRID,
-    y: comp.y * GRID + pin.y * GRID,
-    pinId: pin.id,
-    componentId: comp.id,
-    label: pin.label,
-  }));
-}
+  useEffect(() => {
+    const el = ref.current!;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect(), v = live.current;
+      if (!e.ctrlKey && !e.metaKey && e.deltaMode === 0 && (Math.abs(e.deltaX) > 0 || Math.abs(e.deltaY) < 40)) { setView({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }); return; }
+      const k = Math.min(5, Math.max(0.25, v.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)))), mx = e.clientX - r.left, my = e.clientY - r.top;
+      setView({ k, x: mx - ((mx - v.x) / v.k) * k, y: my - ((my - v.y) / v.k) * k });
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
 
-const PIN_RADIUS = 6;
-const HIT_RADIUS = 20;
+  const at = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = ref.current!.getBoundingClientRect(), v = live.current;
+    return [(e.clientX - r.left - v.x) / v.k, (e.clientY - r.top - v.y) / v.k];
+  };
+  const track = (move: (e: PointerEvent) => void, up?: (e: PointerEvent) => void) => {
+    const end = (e: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); up?.(e); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  };
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
 
-export const SchematicCanvas: React.FC = () => {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const store = useSessionStore();
-  const {
-    project, activeSheetId,
-    view, selection, hoveredComponentId, hoveredPinId,
-    mode, wireStartPin, wireCurrentMouse,
-    placingDefId,
-    pan, setMode,
-    setSelection, clearSelection, toggleSelectComponent, toggleSelectWire,
-    setHoveredComponent, setHoveredPin,
-    addComponent, setComponentPosition,
-    startWire, finishWire, updateWireMouse, cancelWire,
-    deleteSelection, rotateComponent,
-    _pushHistory,
-  } = store;
-
-  const [isDragging, setIsDragging] = useState(false);
-  const [isPanning, setIsPanning] = useState(false);
-  const [dragStart, setDragStart] = useState<{ mx: number; my: number; compPositions: Map<string, { x: number; y: number }> } | null>(null);
-  const [panStart, setPanStart] = useState<{ mx: number; my: number; vx: number; vy: number } | null>(null);
-
-  const sheet = project?.sheets.find(s => s.id === activeSheetId);
-
-  const svgToWorld = useCallback((mx: number, my: number) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    const sx = (mx - rect.left - view.x) / view.zoom;
-    const sy = (my - rect.top - view.y) / view.zoom;
-    return { x: sx, y: sy };
-  }, [view]);
-
-  const gridPos = useCallback((mx: number, my: number) => {
-    const { x, y } = svgToWorld(mx, my);
-    return { x: snap(x) / GRID, y: snap(y) / GRID };
-  }, [svgToWorld]);
-
-  const findPinAt = useCallback((wx: number, wy: number): PinPos | null => {
-    if (!sheet) return null;
-    for (const comp of sheet.components) {
-      for (const pin of getComponentPins(comp)) {
-        const dx = pin.x - wx;
-        const dy = pin.y - wy;
-        if (Math.sqrt(dx * dx + dy * dy) <= HIT_RADIUS) return pin;
-      }
-    }
-    return null;
-  }, [sheet]);
-
-  const findComponentAt = useCallback((wx: number, wy: number): ComponentInstance | null => {
-    if (!sheet) return null;
-    for (let i = sheet.components.length - 1; i >= 0; i--) {
-      const comp = sheet.components[i];
-      const def = CATALOG_BY_ID[comp.definitionId];
-      if (!def) continue;
-      const x1 = comp.x * GRID;
-      const y1 = comp.y * GRID;
-      const x2 = x1 + def.width * GRID;
-      const y2 = y1 + def.height * GRID;
-      if (wx >= x1 && wx <= x2 && wy >= y1 && wy <= y2) return comp;
-    }
-    return null;
-  }, [sheet]);
-
-  const handleMouseDown = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
-    e.preventDefault();
-    const { x: wx, y: wy } = svgToWorld(e.clientX, e.clientY);
-
-    // Middle mouse or space: pan
-    if (e.button === 1 || (e.button === 0 && e.altKey)) {
-      setIsPanning(true);
-      setPanStart({ mx: e.clientX, my: e.clientY, vx: view.x, vy: view.y });
-      return;
-    }
-
-    if (e.button !== 0) return;
-
-    // Placement mode
-    if (mode === 'place' && placingDefId) {
-      const { x, y } = gridPos(e.clientX, e.clientY);
-      const def = CATALOG_BY_ID[placingDefId];
-      if (def) addComponent(placingDefId, x, y, def.refPrefix);
-      return;
-    }
-
-    // Wire mode
-    if (mode === 'wire' || mode === 'select') {
-      const pin = findPinAt(wx, wy);
-      if (pin) {
-        if (!wireStartPin) {
-          startWire(pin.componentId, pin.pinId);
-        } else {
-          finishWire(pin.componentId, pin.pinId);
-        }
-        return;
-      }
-    }
-
-    // Select mode
-    if (mode === 'select') {
-      const comp = findComponentAt(wx, wy);
-      if (comp) {
-        if (!e.shiftKey) {
-          if (!selection.components.includes(comp.id)) setSelection([comp.id], []);
-        } else {
-          toggleSelectComponent(comp.id);
-        }
-        // Start drag
-        const compPositions = new Map(
-          (e.shiftKey ? selection.components : [comp.id]).map(id => {
-            const c = sheet?.components.find(cc => cc.id === id);
-            return [id, { x: c?.x ?? 0, y: c?.y ?? 0 }];
-          })
-        );
-        setIsDragging(true);
-        setDragStart({ mx: e.clientX, my: e.clientY, compPositions });
-        return;
-      }
-      // Click on empty: deselect
-      if (!e.shiftKey) clearSelection();
-    }
-  }, [mode, placingDefId, wireStartPin, view, selection, sheet, svgToWorld, gridPos, findPinAt, findComponentAt, addComponent, startWire, finishWire, setSelection, toggleSelectComponent, clearSelection]);
-
-  const handleMouseMove = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
-    // Pan
-    if (isPanning && panStart) {
-      pan(
-        e.clientX - panStart.mx,
-        e.clientY - panStart.my,
-      );
-      setPanStart({ mx: e.clientX, my: e.clientY, vx: view.x + (e.clientX - panStart.mx), vy: view.y + (e.clientY - panStart.my) });
-      return;
-    }
-
-    // Drag components
-    if (isDragging && dragStart) {
-      const dxPx = (e.clientX - dragStart.mx) / view.zoom;
-      const dyPx = (e.clientY - dragStart.my) / view.zoom;
-      const dxGrid = Math.round(dxPx / GRID);
-      const dyGrid = Math.round(dyPx / GRID);
-      dragStart.compPositions.forEach((origPos, id) => {
-        setComponentPosition(id, origPos.x + dxGrid, origPos.y + dyGrid);
+  const onGround = (e: React.PointerEvent) => {
+    if (e.target !== e.currentTarget && !(e.target as Element).hasAttribute('data-ground')) return;
+    const app = useApp.getState();
+    if (app.wiring) { app.set({ wiring: null }); return; }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const x0 = e.clientX, y0 = e.clientY, v0 = live.current;
+    if (e.shiftKey) {
+      const a = at(e);
+      track(ev => { const b = at(ev); setBox({ x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) }); }, ev => {
+        const b = at(ev), r = { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
+        setBox(null); pointers.current.clear();
+        app.select(sheet.components.filter(c => { const d = CATALOG_BY_ID[c.definitionId]; if (!d) return false; const q = boxOf(c, d); return q.x0 < r.x1 && q.x1 > r.x0 && q.y0 < r.y1 && q.y1 > r.y0; }).map(c => c.id));
       });
       return;
     }
-
-    // Wire preview
-    if (mode === 'wire' && wireStartPin) {
-      const { x, y } = svgToWorld(e.clientX, e.clientY);
-      updateWireMouse(x, y);
-    }
-
-    // Hover detection
-    const { x: wx, y: wy } = svgToWorld(e.clientX, e.clientY);
-    const pin = findPinAt(wx, wy);
-    setHoveredPin(pin ? { componentId: pin.componentId, pinId: pin.pinId } : null);
-
-    if (!pin) {
-      const comp = findComponentAt(wx, wy);
-      setHoveredComponent(comp ? comp.id : null);
-    } else {
-      setHoveredComponent(null);
-    }
-  }, [isPanning, isDragging, panStart, dragStart, view, mode, wireStartPin, svgToWorld, findPinAt, findComponentAt, pan, setComponentPosition, updateWireMouse, setHoveredPin, setHoveredComponent]);
-
-  const handleMouseUp = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
-    if (isDragging && dragStart) {
-      // Commit to history if actually moved
-      const dxPx = (e.clientX - dragStart.mx) / view.zoom;
-      const dyPx = (e.clientY - dragStart.my) / view.zoom;
-      if (Math.abs(dxPx) > 2 || Math.abs(dyPx) > 2) _pushHistory();
-    }
-    setIsDragging(false);
-    setIsPanning(false);
-    setDragStart(null);
-    setPanStart(null);
-  }, [isDragging, dragStart, view.zoom, _pushHistory]);
-
-  const handleWheel = useCallback((e: React.WheelEvent<SVGSVGElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const newZoom = Math.max(0.05, Math.min(10, view.zoom * factor));
-    // Zoom centered on mouse position
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const newX = mx - (mx - view.x) * (newZoom / view.zoom);
-    const newY = my - (my - view.y) * (newZoom / view.zoom);
-    useSessionStore.setState({ view: { x: newX, y: newY, zoom: newZoom } });
-  }, [view]);
-
-  // Keyboard
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      const active = document.activeElement;
-      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) return;
-
-      if (e.key === 'Escape') { cancelWire(); setMode('select'); clearSelection(); }
-      if (e.key === 'Delete' || e.key === 'Backspace') deleteSelection();
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); store.undo(); }
-      if ((e.metaKey || e.ctrlKey) && (e.shiftKey && e.key === 'z' || e.key === 'y')) { e.preventDefault(); store.redo(); }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'd') { e.preventDefault(); store.duplicateSelection(); }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); if (sheet) setSelection(sheet.components.map(c => c.id), sheet.wires.map(w => w.id)); }
-      if (e.key === 'r' && selection.components.length === 1) rotateComponent(selection.components[0], 90);
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [selection, sheet, store, cancelWire, setMode, clearSelection, deleteSelection, setSelection, rotateComponent]);
-
-  const renderGrid = () => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    const w = rect?.width ?? 1920;
-    const h = rect?.height ?? 1080;
-    const gridSize = GRID * view.zoom;
-    const offX = view.x % gridSize;
-    const offY = view.y % gridSize;
-    const lines = [];
-    for (let x = offX; x < w; x += gridSize) {
-      lines.push(<line key={`gx${x}`} x1={x} y1={0} x2={x} y2={h} stroke="var(--grid-color)" strokeWidth="1" />);
-    }
-    for (let y = offY; y < h; y += gridSize) {
-      lines.push(<line key={`gy${y}`} x1={0} y1={y} x2={w} y2={y} stroke="var(--grid-color)" strokeWidth="1" />);
-    }
-    return lines;
+    let moved = false;
+    track(ev => {
+      const last = pointers.current.get(ev.pointerId);
+      if (pointers.current.size === 2 && last) {
+        // Pinch
+        const [p, q] = [...pointers.current.values()], before = Math.hypot(p.x - q.x, p.y - q.y);
+        pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        const [s, t] = [...pointers.current.values()], after = Math.hypot(s.x - t.x, s.y - t.y), v = live.current, r = ref.current!.getBoundingClientRect();
+        const k = Math.min(5, Math.max(0.25, v.k * (after / Math.max(1, before)))), mx = (s.x + t.x) / 2 - r.left, my = (s.y + t.y) / 2 - r.top;
+        setView({ k, x: mx - ((mx - v.x) / v.k) * k, y: my - ((my - v.y) / v.k) * k }); moved = true;
+        return;
+      }
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 3) moved = true;
+      if (moved && ev.pointerId === e.pointerId) setView({ ...live.current, x: v0.x + ev.clientX - x0, y: v0.y + ev.clientY - y0 });
+    }, ev => { pointers.current.delete(ev.pointerId); if (!moved) app.select([]); });
   };
 
-  const renderComponent = (comp: ComponentInstance) => {
-    const def = CATALOG_BY_ID[comp.definitionId];
-    if (!def) return null;
-    const isSelected = selection.components.includes(comp.id);
-    const isHovered = hoveredComponentId === comp.id;
-    const cx = comp.x * GRID;
-    const cy = comp.y * GRID;
-    const w = def.width * GRID;
-    const h = def.height * GRID;
+  const onPart = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const app = useApp.getState(), S = useSession.getState();
+    if (app.wiring) return;
+    const picked = app.selection.parts.includes(id) ? app.selection.parts : e.shiftKey ? [...app.selection.parts, id] : [id];
+    app.select(picked);
+    const a = at(e), start = new Map(sheet.components.filter(c => picked.includes(c.id)).map(c => [c.id, { x: c.x, y: c.y }])), key = `sch:${Date.now()}`;
+    track(ev => {
+      const b = at(ev), dx = Math.round((b[0] - a[0]) / 10) * 10, dy = Math.round((b[1] - a[1]) / 10) * 10;
+      const now = useSession.getState().project!.sheets[0].components.find(c => c.id === id)!;
+      if (now.x === start.get(id)!.x + dx && now.y === start.get(id)!.y + dy) return;
+      S.moveSchematic(Object.fromEntries([...start].map(([k, p]) => [k, { x: p.x + dx, y: p.y + dy }])), key);
+    }, () => S.settle());
+  };
 
-    return (
-      <g key={comp.id} transform={`rotate(${comp.rotation}, ${cx + w / 2}, ${cy + h / 2})`}>
-        {/* Component body */}
-        <rect
-          x={cx} y={cy} width={w} height={h}
-          fill={isSelected ? 'rgba(0,163,255,0.08)' : 'var(--bg-panel)'}
-          stroke={isSelected ? 'var(--cs-accent)' : isHovered ? 'var(--text-secondary)' : 'var(--text-primary)'}
-          strokeWidth={isSelected ? 2 : 1.5}
-          rx={2}
-        />
-        {/* Component label */}
-        <text x={cx + w / 2} y={cy - 6} textAnchor="middle" fill="var(--text-primary)" fontSize={11} fontFamily="var(--font-ui)" fontWeight="500">
-          {comp.refDes}
-        </text>
-        <text x={cx + w / 2} y={cy + h + 14} textAnchor="middle" fill="var(--text-secondary)" fontSize={10} fontFamily="var(--font-ui)">
-          {def.name.length > 18 ? def.name.slice(0, 17) + '…' : def.name}
-        </text>
-        {/* Pin stubs */}
-        {def.pins.map(pin => {
-          const px = cx + pin.x * GRID;
-          const py = cy + pin.y * GRID;
-          const isHoveredPin = hoveredPinId?.componentId === comp.id && hoveredPinId?.pinId === pin.id;
-          const isWireStart = wireStartPin?.componentId === comp.id && wireStartPin?.pinId === pin.id;
-          const STUB = 12;
-          let x2 = px, y2 = py;
-          switch (pin.direction) {
-            case 'left': x2 = px - STUB; break;
-            case 'right': x2 = px + STUB; break;
-            case 'up': y2 = py - STUB; break;
-            case 'down': y2 = py + STUB; break;
-          }
+  const finish = (pin: PinRef) => {
+    const app = useApp.getState(), from = app.wiring;
+    app.set({ wiring: null }); setTip(null);
+    if (!from || (from.componentId === pin.componentId && from.pinId === pin.pinId)) return;
+    const q = pinMatch(sheet, from, pin);
+    if (useSession.getState().connect(from, pin) && q === 'bad') app.say('The wire was added, but these two pins should not be connected to each other.');
+  };
+  const onPin = (e: React.PointerEvent, pin: PinRef) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const app = useApp.getState();
+    if (app.wiring) { finish(pin); return; }
+    app.set({ wiring: pin });
+    const x0 = e.clientX, y0 = e.clientY;
+    setTip(at(e));
+    track(ev => setTip(at(ev)), ev => {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-pin]')?.getAttribute('data-pin');
+      if (hit) { const [componentId, pinId] = hit.split('|'); finish({ componentId, pinId }); } else { useApp.getState().set({ wiring: null }); setTip(null); }
+    });
+  };
+
+  const start = wiring && (() => { const c = sheet.components.find(x => x.id === wiring.componentId), d = c && CATALOG_BY_ID[c.definitionId], p = d?.pins.find(q => q.id === wiring.pinId); return c && d && p ? pinPoint(c, d, p) : null; })();
+  const step = view.k < 0.6 ? 100 : 20;
+  return (
+    <svg ref={ref} className="schematic" onPointerDown={onGround} onPointerMove={e => { if (wiring) setTip(at(e)); }} role="application" aria-label="Schematic. Drag parts to move them, drag from pin to pin to wire them.">
+      <defs><pattern id="sch-grid" width={step} height={step} patternUnits="userSpaceOnUse" patternTransform={`translate(${view.x} ${view.y}) scale(${view.k})`}><circle cx={step / 2} cy={step / 2} r={1 / Math.max(0.6, view.k)} fill="var(--line-2)" /></pattern></defs>
+      <rect data-ground width="100%" height="100%" fill="url(#sch-grid)" />
+      <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+        {routes.map(r => (
+          <g key={r.wire.id} onPointerEnter={() => useApp.setState({ hoverWire: r.wire.id })} onPointerLeave={() => useApp.setState({ hoverWire: null })} onPointerDown={e => { if (wiring) return; e.stopPropagation(); useApp.getState().select([], [r.wire.id]); }} style={{ cursor: 'pointer' }}>
+            <WirePath r={r} ink={SCREEN} active={selection.wires.includes(r.wire.id) || hoverWire === r.wire.id} />
+            <path d={r.role === 'ground' ? [r.from, r.to].map(e => `M${e.p.join(' ')}l${e.d[0] * 18} ${e.d[1] * 18}`).join('') : pathData(r.path)} fill="none" stroke="transparent" strokeWidth={12} />
+          </g>
+        ))}
+        <Joints routes={routes} ink={SCREEN} />
+        {sheet.components.map(c => {
+          const def = CATALOG_BY_ID[c.definitionId]; if (!def) return null;
+          const b = boxOf(c, def);
           return (
-            <g key={pin.id}>
-              <line x1={px} y1={py} x2={x2} y2={y2} stroke="var(--text-secondary)" strokeWidth={1.5} />
-              <circle
-                cx={px} cy={py} r={isHoveredPin || isWireStart ? PIN_RADIUS + 2 : PIN_RADIUS}
-                fill={isWireStart ? 'var(--cs-accent)' : isHoveredPin ? 'var(--cs-accent)' : 'var(--bg-app)'}
-                stroke={isHoveredPin || isWireStart ? 'var(--cs-accent)' : 'var(--text-secondary)'}
-                strokeWidth={1.5}
-                style={{ cursor: 'crosshair' }}
-              />
-              <text x={x2 + (pin.direction === 'left' ? -3 : pin.direction === 'right' ? 3 : 0)}
-                y={y2 + (pin.direction === 'up' ? -4 : pin.direction === 'down' ? 12 : 4)}
-                textAnchor={pin.direction === 'left' ? 'end' : pin.direction === 'right' ? 'start' : 'middle'}
-                fill="var(--text-tertiary)" fontSize={9} fontFamily="var(--font-ui)">
-                {pin.label}
-              </text>
+            <g key={c.id}>
+              <g className="part" onPointerDown={e => onPart(e, c.id)} onDoubleClick={() => useApp.getState().set({ tab: 'part' })}>
+                <rect x={b.x0 - 4} y={b.y0 - 20} width={b.x1 - b.x0 + 8} height={b.y1 - b.y0 + 38} fill="transparent" />
+                <PartSymbol c={c} ink={SCREEN} selected={selection.parts.includes(c.id)} />
+              </g>
+              {here.filter(p => p.picked.includes(c.id)).slice(0, 1).map(p => <g key={p.id} pointerEvents="none"><rect x={b.x0 - 9} y={b.y0 - 24} width={b.x1 - b.x0 + 18} height={b.y1 - b.y0 + 46} rx={6} fill="none" stroke={inkOf(p.id)} strokeWidth={2} /><text x={b.x0 - 9} y={b.y0 - 30} fill={inkOf(p.id)} fontSize={12} fontWeight={640}>{p.name}</text></g>)}
+              {def.pins.map(p => {
+                const { p: q } = pinPoint(c, def, p), pin = { componentId: c.id, pinId: p.id }, hot = (hoverPin?.componentId === c.id && hoverPin.pinId === p.id) || (wiring?.componentId === c.id && wiring.pinId === p.id);
+                const match = wiring && !hot ? pinMatch(sheet, wiring, pin) : null;
+                return (
+                  <g key={p.id} className="pin" data-pin={`${c.id}|${p.id}`} onPointerDown={e => onPin(e, pin)} onPointerEnter={() => useApp.setState({ hoverPin: pin })} onPointerLeave={() => useApp.setState({ hoverPin: null })}>
+                    <circle cx={q[0]} cy={q[1]} r={9} fill="transparent" />
+                    <circle cx={q[0]} cy={q[1]} r={hot || match === 'good' ? 4.4 : 2.8} fill={hot ? '#f2541b' : match === 'good' ? '#2fa567' : 'var(--surface)'} fillOpacity={match === 'bad' ? 0.3 : 1} stroke={hot ? '#f2541b' : match === 'good' ? '#2fa567' : 'var(--ink)'} strokeOpacity={match === 'bad' ? 0.3 : 1} strokeWidth={1.4} />
+                  </g>
+                );
+              })}
             </g>
           );
         })}
-      </g>
-    );
-  };
-
-  const renderWire = (wire: typeof sheet extends undefined ? never : NonNullable<typeof sheet>['wires'][number]) => {
-    if (!sheet) return null;
-    const compA = wire.pinA ? sheet.components.find(c => c.id === wire.pinA!.componentId) : null;
-    const compB = wire.pinB ? sheet.components.find(c => c.id === wire.pinB!.componentId) : null;
-    if (!compA || !compB || !wire.pinA || !wire.pinB) return null;
-
-    const defA = CATALOG_BY_ID[compA.definitionId];
-    const defB = CATALOG_BY_ID[compB.definitionId];
-    const pinDefA = defA?.pins.find(p => p.id === wire.pinA!.pinId);
-    const pinDefB = defB?.pins.find(p => p.id === wire.pinB!.pinId);
-    if (!pinDefA || !pinDefB) return null;
-
-    const x1 = compA.x * GRID + pinDefA.x * GRID;
-    const y1 = compA.y * GRID + pinDefA.y * GRID;
-    const x2 = compB.x * GRID + pinDefB.x * GRID;
-    const y2 = compB.y * GRID + pinDefB.y * GRID;
-
-    const isSelected = selection.wires.includes(wire.id);
-    // Orthogonal routing: L-shape
-    const mx = x1 + (x2 - x1) / 2;
-    const d = `M${x1},${y1} L${mx},${y1} L${mx},${y2} L${x2},${y2}`;
-
-    return (
-      <path
-        key={wire.id}
-        d={d}
-        stroke={isSelected ? 'var(--cs-accent)' : 'var(--status-success)'}
-        strokeWidth={isSelected ? 2.5 : 2}
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{ cursor: 'pointer' }}
-        onClick={(e) => { e.stopPropagation(); if (e.shiftKey) toggleSelectWire(wire.id); else store.setSelection([], [wire.id]); }}
-      />
-    );
-  };
-
-  const renderWireGhost = () => {
-    if (!wireStartPin || !wireCurrentMouse || !sheet) return null;
-    const comp = sheet.components.find(c => c.id === wireStartPin.componentId);
-    if (!comp) return null;
-    const def = CATALOG_BY_ID[comp.definitionId];
-    const pin = def?.pins.find(p => p.id === wireStartPin.pinId);
-    if (!pin) return null;
-
-    const x1 = comp.x * GRID + pin.x * GRID;
-    const y1 = comp.y * GRID + pin.y * GRID;
-    const x2 = wireCurrentMouse.x;
-    const y2 = wireCurrentMouse.y;
-    const mx = x1 + (x2 - x1) / 2;
-
-    return (
-      <path
-        d={`M${x1},${y1} L${mx},${y1} L${mx},${y2} L${x2},${y2}`}
-        stroke="var(--cs-accent)"
-        strokeWidth={2}
-        strokeDasharray="6 4"
-        fill="none"
-        strokeLinecap="round"
-        pointerEvents="none"
-      />
-    );
-  };
-
-  const cursorStyle: React.CSSProperties['cursor'] =
-    mode === 'place' ? 'crosshair' :
-    mode === 'wire' ? 'crosshair' :
-    isPanning ? 'grabbing' :
-    isDragging ? 'move' :
-    hoveredPinId ? 'crosshair' :
-    hoveredComponentId ? 'move' : 'default';
-
-  return (
-    <svg
-      ref={svgRef}
-      className="schematic-svg"
-      style={{ cursor: cursorStyle, flex: 1, display: 'block' }}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onWheel={handleWheel}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {/* Grid */}
-      <g className="grid-layer">{renderGrid()}</g>
-
-      {/* World transform group */}
-      <g transform={`translate(${view.x}, ${view.y}) scale(${view.zoom})`}>
-        {/* Wires */}
-        <g className="wire-layer">
-          {sheet?.wires.map(w => renderWire(w))}
-          {renderWireGhost()}
-        </g>
-        {/* Components */}
-        <g className="component-layer">
-          {sheet?.components.map(c => renderComponent(c))}
-        </g>
+        {start && tip && <path d={`M${start.p.join(' ')}L${tip.join(' ')}`} stroke="#f2541b" strokeWidth={2} strokeLinecap="round" pointerEvents="none" />}
+        {box && <rect x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} fill="#f2541b" fillOpacity={0.06} stroke="#f2541b" vectorEffect="non-scaling-stroke" />}
       </g>
     </svg>
   );
-};
+}

@@ -1,137 +1,77 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useSessionStore } from '../state/sessionStore';
-import { useAppStore } from '../state/appStore';
-import { CATALOG } from '../catalog';
-import { exportProjectJson, exportBomCsv, exportNetlistCsv } from '../export';
-import { Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownToLine, Boxes, CircleHelp, Copy, Crosshair, FlipVertical2, FolderOpen, GraduationCap, LayoutGrid, MessageSquare, Palette, Plus, Redo2, Share2, ShieldCheck, Trash2, Undo2, Wand2, Workflow, Zap } from 'lucide-react';
+import { CATALOG, CATALOG_BY_ID } from '../catalog';
+import { autoWireAll } from '../electrical/autowire';
+import { useApp } from '../state/appStore';
+import { useSession } from '../state/sessionStore';
+import { goHome } from '../nav';
+import { arcObjection, factOf, placeFromLibrary } from './ComponentLibrary';
+import { EXPORTS, MODES, openShare, runExport } from './TopBar';
+import { showIssue } from './Inspector';
+import { Dialog } from './bits';
 
-interface CommandItem {
-  id: string;
-  label: string;
-  description?: string;
-  action: () => void;
-  keywords?: string[];
+interface Command { id: string; group: string; label: string; note?: string; words?: string; icon: typeof Boxes; run: () => void }
+
+function commands(): Command[] {
+  const app = useApp.getState(), S = useSession.getState(), project = S.project!, sheet = project.sheets[0], flies = project.ruleSet !== 'ground', picked = app.selection.parts;
+  const on = (when: boolean, c: Command): Command[] => (when ? [c] : []);
+  return [
+    ...on(picked.length > 0, { id: 'dup', group: 'Selection', label: 'Duplicate', icon: Copy, run: () => app.select(S.duplicate(picked)) }),
+    ...on(picked.length > 0, { id: 'del', group: 'Selection', label: 'Delete', icon: Trash2, run: () => { S.removeParts(picked); app.select([]); } }),
+    ...MODES.filter(m => flies || m.ground).map(m => ({ id: `go-${m.id}`, group: 'Go to', label: m.label, words: 'open view mode', icon: m.icon, run: () => app.setMode(m.id) })),
+    { id: 'checks', group: 'Go to', label: 'Checks', words: 'errors warnings problems erc', icon: ShieldCheck, run: () => { if (app.mode === 'fly' || app.mode === 'rocket') app.setMode('bench'); app.set({ tab: 'checks', sheet: 'right', selection: { parts: [], wires: [] } }); } },
+    ...on(flies, { id: 'motors', group: 'Go to', label: 'Compare motors', words: 'rank engine', icon: Crosshair, run: () => { app.setMode('fly'); app.set({ flyTab: 'motors' }); } }),
+    ...on(flies, { id: 'pre', group: 'Go to', label: 'Launch checklist', icon: ShieldCheck, run: () => { app.setMode('fly'); app.set({ flyTab: 'preflight' }); } }),
+    { id: 'home', group: 'Go to', label: 'My designs', icon: FolderOpen, run: () => void goHome() },
+    { id: 'power', group: 'Actions', label: app.power ? 'Turn power off' : 'Turn power on', words: 'simulate run', icon: Zap, run: () => { if (app.mode !== 'bench') app.setMode('bench'); useApp.getState().setPower(!app.power); } },
+    ...on(sheet.components.length > 1, { id: 'wire', group: 'Actions', label: 'Connect wires automatically', words: 'autowire wire everything', icon: Wand2, run: () => { const before = sheet.wires.length; S.edit(p => ({ ...p, sheets: [autoWireAll(p.sheets[0])] })); const n = useSession.getState().project!.sheets[0].wires.length - before; app.say(n ? `Added ${n === 1 ? '1 wire' : `${n} wires`}` : 'All of the pins we can match are already connected.'); } }),
+    ...on(sheet.components.length > 0, { id: 'pack', group: 'Actions', label: 'Arrange parts', words: 'pack layout tidy', icon: LayoutGrid, run: S.arrange }),
+    ...on(sheet.components.length > 0, { id: 'tidy', group: 'Actions', label: 'Clean up the schematic', words: 'arrange tidy layout', icon: Workflow, run: () => { S.tidySchematic(); app.setMode('schematic'); app.move('home'); } }),
+    ...on(flies, { id: 'flip', group: 'Actions', label: 'Flip the sled', words: 'turn over back underside', icon: FlipVertical2, run: () => { app.setMode('bench'); app.set({ flipped: !app.flipped }); } }),
+    { id: 'top', group: 'Actions', label: 'Top view', words: 'camera above', icon: ArrowDownToLine, run: () => { if (app.mode === 'fly') app.setMode('bench'); app.move('top'); } },
+    ...on(S.past.length > 0, { id: 'undo', group: 'Actions', label: 'Undo', icon: Undo2, run: S.undo }),
+    ...on(S.future.length > 0, { id: 'redo', group: 'Actions', label: 'Redo', icon: Redo2, run: S.redo }),
+    { id: 'theme', group: 'Actions', label: 'Appearance', words: 'theme color dark light black white paper dim accent', icon: Palette, run: () => app.set({ front: { kind: 'colors' } }) },
+    { id: 'share', group: 'Actions', label: 'Share', words: 'link public team invite people', icon: Share2, run: () => void openShare() },
+    ...on(!!S.link, { id: 'notes', group: 'Go to', label: 'Notes', words: 'comments team', icon: MessageSquare, run: () => { if (app.mode === 'fly' || app.mode === 'rocket') app.setMode('bench'); app.set({ notes: true, sheet: 'right' }); } }),
+    { id: 'guide', group: 'Actions', label: 'Tutorials', words: 'learn guided lesson', icon: GraduationCap, run: () => app.set({ mission: 'pick' }) },
+    { id: 'help', group: 'Actions', label: 'Help and shortcuts', words: 'keyboard', icon: CircleHelp, run: () => app.set({ help: true }) },
+    ...EXPORTS.map(x => ({ id: `x-${x.id}`, group: 'Export', label: x.label, words: `export download ${x.note}`, icon: x.icon, run: () => void runExport(x.run) })),
+    ...(S.report?.issues ?? []).filter(i => i.severity !== 'info' && i.componentId).map(i => ({ id: i.id, group: 'Problems', label: i.title, note: 'Show', words: i.message, icon: ShieldCheck, run: () => showIssue(i) })),
+    ...sheet.components.map(c => ({ id: c.id, group: 'Parts in this design', label: `${c.refDes} ${String(c.properties.label || CATALOG_BY_ID[c.definitionId]?.name || '')}`, icon: Boxes, run: () => { if (app.mode === 'fly' || app.mode === 'rocket') app.setMode('bench'); app.select([c.id]); window.setTimeout(() => useApp.getState().move('focus'), 30); } })),
+    ...CATALOG.map(d => ({ id: `add-${d.id}`, group: 'Add a part', label: d.name, note: arcObjection(d, project.ruleSet) ?? factOf(d), words: `${d.category} ${d.tags.join(' ')} ${d.description}`, icon: Plus, run: () => { if (app.mode === 'fly' || app.mode === 'rocket') app.setMode('bench'); placeFromLibrary(d.id); } })),
+  ];
 }
 
-export const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const [query, setQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const { setMode, recalculate, project, undo, redo, deleteSelection, duplicateSelection, resetView } = useSessionStore();
-  const { setActiveBottomTab, setBottomPanelOpen } = useAppStore();
-
-  useEffect(() => { inputRef.current?.focus(); }, []);
-
-  const commands: CommandItem[] = [
-    // ERC & Analysis
-    { id: 'erc', label: 'Run ERC', description: 'Run Electrical Rules Check', action: () => recalculate(), keywords: ['validate', 'check', 'erc'] },
-    
-    // View
-    { id: 'fit', label: 'Zoom to Fit', description: 'Fit all components in view', action: () => resetView(), keywords: ['zoom', 'fit'] },
-    
-    // Panels
-    { id: 'problems', label: 'Show Problems', action: () => { setActiveBottomTab('problems'); setBottomPanelOpen(true); } },
-    { id: 'power', label: 'Show Power Analysis', action: () => { setActiveBottomTab('power'); setBottomPanelOpen(true); } },
-    { id: 'mass', label: 'Show Mass Breakdown', action: () => { setActiveBottomTab('mass'); setBottomPanelOpen(true); } },
-    { id: 'bom', label: 'Show BOM', action: () => { setActiveBottomTab('bom'); setBottomPanelOpen(true); } },
-    { id: 'netlist', label: 'Show Netlist', action: () => { setActiveBottomTab('netlist'); setBottomPanelOpen(true); } },
-    
-    // Tools
-    { id: 'wire', label: 'Wire Tool', description: 'Switch to wire drawing mode', action: () => setMode('wire'), keywords: ['draw', 'connect', 'wire'] },
-    { id: 'select', label: 'Select Tool', action: () => setMode('select'), keywords: ['select'] },
-    { id: 'undo', label: 'Undo', action: () => undo(), keywords: ['undo'] },
-    { id: 'redo', label: 'Redo', action: () => redo(), keywords: ['redo'] },
-    { id: 'delete', label: 'Delete Selection', action: () => deleteSelection(), keywords: ['delete', 'remove'] },
-    { id: 'duplicate', label: 'Duplicate Selection', action: () => duplicateSelection(), keywords: ['duplicate', 'copy'] },
-    
-    // Export
-    ...(project ? [
-      { id: 'export-json', label: 'Export Project JSON', action: () => exportProjectJson(project), keywords: ['export', 'json', 'cspace'] },
-      { id: 'export-bom', label: 'Export BOM CSV', action: () => exportBomCsv(project), keywords: ['export', 'bom', 'csv'] },
-      { id: 'export-netlist', label: 'Export Netlist', action: () => exportNetlistCsv(project), keywords: ['export', 'netlist'] },
-    ] : []),
-    
-    // Component placement commands
-    ...CATALOG.slice(0, 30).map(def => ({
-      id: `place-${def.id}`,
-      label: `Place ${def.name}`,
-      description: `${def.category} — ${def.refPrefix}`,
-      action: () => setMode('place', def.id),
-      keywords: ['place', 'add', def.category.toLowerCase(), ...def.tags],
-    })),
-  ];
-
-  const filtered = query.trim()
-    ? commands.filter(c => {
-        const q = query.toLowerCase();
-        return c.label.toLowerCase().includes(q) ||
-          c.description?.toLowerCase().includes(q) ||
-          c.keywords?.some(k => k.toLowerCase().includes(q));
-      })
-    : commands.slice(0, 10);
-
-  const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(i => Math.min(i + 1, filtered.length - 1)); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIndex(i => Math.max(i - 1, 0)); }
-    if (e.key === 'Enter') { e.preventDefault(); filtered[selectedIndex]?.action(); onClose(); }
-    if (e.key === 'Escape') onClose();
-  };
-
+export default function CommandPalette() {
+  const [q, setQ] = useState(''), [at, setAt] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const all = useMemo(commands, []);
+  const hits = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return all.filter(c => c.group !== 'Add a part' && c.group !== 'Parts in this design');
+    return all.map(c => {
+      const label = c.label.toLowerCase(), hay = `${label} ${c.group} ${c.words ?? ''}`.toLowerCase();
+      if (!words.every(w => hay.includes(w))) return null;
+      return { c, s: words.reduce((n, w) => n + (label.startsWith(w) ? 4 : label.includes(` ${w}`) ? 3 : label.includes(w) ? 2 : 0), 0) };
+    }).filter(x => x !== null).sort((a, b) => b.s - a.s).slice(0, 40).map(x => x.c);
+  }, [q, all]);
+  // Keep groups together without losing the best match at the top
+  const groups = [...new Set(hits.map(h => h.group))].map(g => ({ g, items: hits.filter(h => h.group === g) })), flat = groups.flatMap(g => g.items);
+  useEffect(() => setAt(0), [q]);
+  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [at]);
+  const close = () => useApp.getState().set({ palette: false }), pick = (c?: Command) => { if (c) { close(); c.run(); } };
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999,
-        display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 120,
-      }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div style={{
-        width: 580, background: 'var(--bg-panel)', border: '1px solid var(--border-divider)',
-        borderRadius: 8, overflow: 'hidden', boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', padding: '10px 16px', borderBottom: '1px solid var(--border-divider)', gap: 10 }}>
-          <Search size={16} color="var(--text-tertiary)" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={e => { setQuery(e.target.value); setSelectedIndex(0); }}
-            onKeyDown={handleKey}
-            placeholder="Type a command or search components…"
-            style={{ flex: 1, background: 'none', border: 'none', fontSize: 14, color: 'var(--text-primary)', outline: 'none' }}
-          />
-          <kbd style={{ fontSize: 10, padding: '2px 6px', background: 'var(--bg-surface)', border: '1px solid var(--border-divider)', borderRadius: 3, color: 'var(--text-tertiary)' }}>
-            Esc
-          </kbd>
-        </div>
-        <div style={{ maxHeight: 400, overflowY: 'auto' }}>
-          {filtered.map((cmd, i) => (
-            <div
-              key={cmd.id}
-              onClick={() => { cmd.action(); onClose(); }}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 12, padding: '9px 16px',
-                background: i === selectedIndex ? 'var(--bg-surface)' : 'transparent',
-                cursor: 'pointer', borderBottom: '1px solid var(--border-divider)',
-              }}
-              onMouseEnter={() => setSelectedIndex(i)}
-            >
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 13 }}>{cmd.label}</div>
-                {cmd.description && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 1 }}>{cmd.description}</div>}
-              </div>
-              {i === selectedIndex && (
-                <kbd style={{ fontSize: 10, padding: '2px 6px', background: 'var(--bg-app)', border: '1px solid var(--border-divider)', borderRadius: 3, color: 'var(--text-tertiary)' }}>
-                  ↵
-                </kbd>
-              )}
-            </div>
-          ))}
-          {filtered.length === 0 && (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 12 }}>No commands match "{query}"</div>
-          )}
-        </div>
+    <Dialog title="Search" bare onClose={close}>
+      <input data-autofocus className="palette-input" placeholder="Search for parts, views and actions" role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={flat[at] ? `cmd-${at}` : undefined} value={q} onChange={e => setQ(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setAt(i => (i + (e.key === 'ArrowDown' ? 1 : -1) + flat.length) % Math.max(1, flat.length)); }
+          if (e.key === 'Enter') { e.preventDefault(); pick(flat[at]); }
+        }} />
+      <div className="palette" id="palette-list" role="listbox" ref={list}>
+        {groups.map(({ g, items }) => <div key={g} role="group" aria-label={g}><h4>{g}</h4>{items.map(c => { const i = flat.indexOf(c); return <button key={c.id} id={`cmd-${i}`} role="option" tabIndex={-1} aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={() => pick(c)}><c.icon /><span>{c.label}</span>{c.note && <small>{c.note}</small>}</button>; })}</div>)}
+        {!flat.length && <div className="empty"><p>No results for “{q}”</p></div>}
       </div>
-    </div>
+    </Dialog>
   );
-};
+}
