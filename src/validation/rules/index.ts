@@ -10,6 +10,7 @@ import { num, pinKey, solveCircuit, supplyPins, type Solution } from '../../elec
 import { autoPlace, footprint, onSled } from '../../electrical/layout';
 import { buildNetGraph } from '../../electrical/netGraph';
 import { stability, type Stability } from '../../rocket/aero';
+import { massLimit } from '../../electrical/mass';
 import { ARC, FT_PER_M, bayInnerMm, flightInput, massBudget, rocketLengthMm, sledSize } from '../../rocket/config';
 import { simulate, type Flight } from '../../rocket/sim';
 
@@ -474,7 +475,7 @@ const CHECKS: Check[] = [
   },
   {
     id: 'ERC029', group: 'Fit', sets: FLIGHT, pass: 'The electronics are within your mass limit', when: x => x.project.settings.maxMassGrams > 0 && x.parts.length > 0,
-    run: x => x.analysis.totalMassGrams > x.project.settings.maxMassGrams ? [{
+    run: x => massLimit(x.analysis.totalMassGrams, x.project.settings.maxMassGrams)?.exceeded ? [{
       severity: 'warning', title: 'The electronics are over your mass limit',
       message: `The electronics weigh ${x.analysis.totalMassGrams.toFixed(0)} g, which is more than the ${x.project.settings.maxMassGrams} g limit you set.`,
     }] : [],

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { Copy, Download, EllipsisVertical, Globe, Share2, Trash2, Users } from 'lucide-react';
+import { Copy, Download, EllipsisVertical, Globe, PencilLine, Share2, Trash2, Users } from 'lucide-react';
 import type { Project, RuleSet } from '../types';
 import { SchematicDrawing, type Ink } from '../editor/drawing';
 import { Menu, plural, shot } from './bits';
@@ -19,7 +19,7 @@ export const ago = (at: number) => {
 export interface Item {
   id: string; name: string; ruleSet: RuleSet; parts: number; problems: number; thumb?: string; at: number; by?: string | null; team?: string; public?: boolean;
   project: () => Project;
-  open: () => void; duplicate: () => void; download: () => void; share?: () => void; remove?: () => void;
+  open: () => void; duplicate: () => void; download: () => void; share?: () => void; rename?: () => void; remove?: () => void;
 }
 
 function More({ i }: { i: Item }) {
@@ -31,7 +31,7 @@ function More({ i }: { i: Item }) {
     window.addEventListener('pointerdown', away);
     return () => window.removeEventListener('pointerdown', away);
   }, [open]);
-  const does = [{ label: 'Share', icon: Share2, run: i.share }, { label: 'Duplicate', icon: Copy, run: i.duplicate }, { label: 'Download file', icon: Download, run: i.download }, { label: 'Delete', icon: Trash2, run: i.remove }].filter(x => x.run);
+  const does = [{ label: 'Share', icon: Share2, run: i.share }, { label: 'Rename', icon: PencilLine, run: i.rename }, { label: 'Duplicate', icon: Copy, run: i.duplicate }, { label: 'Download file', icon: Download, run: i.download }, { label: 'Delete', icon: Trash2, run: i.remove }].filter(x => x.run);
   return (
     <div className="more" ref={ref} onKeyDown={e => {
       if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus(); }

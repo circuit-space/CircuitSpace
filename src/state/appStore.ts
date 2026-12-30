@@ -21,6 +21,7 @@ export type Front =
   | { kind: 'team'; id?: string }
   | { kind: 'colors' }
   | { kind: 'privacy' }
+  | { kind: 'rename'; name: string; run: (name: string) => void | Promise<void> }
   | { kind: 'ask'; title: string; text: string; yes: string; run: () => void | Promise<void> };
 
 interface App {

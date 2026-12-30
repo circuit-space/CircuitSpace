@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { FolderOpen, Plus, Settings2, UserPlus } from 'lucide-react';
 import type { Project } from '../types';
+import { copyName } from '../projects/copyName';
 import { listProjects } from '../projects/db';
 import { nameOf, roleIn, useAccount, wasSignedIn } from '../cloud/account';
 import type { Design } from '../cloud/types';
@@ -21,7 +22,8 @@ import { Logo, plural } from './bits';
 const cloudItem = (d: Design, shelf: string): Item => ({
   id: d.id, name: d.name, ruleSet: d.ruleSet, parts: d.parts, problems: d.problems, thumb: d.thumb, at: d.updatedAt, by: nameOf(d.updatedBy, d), public: d.public, project: d.project,
   team: d.teamId && d.teamId !== shelf ? useAccount.getState().teams.find(t => t.id === d.teamId)?.name : undefined,
-  open: () => void openDesign(d.id), duplicate: () => void act(a => a.createDesign(copyProject(d.project()), roleIn(d) === 'viewer' ? null : d.teamId), 'Design duplicated'), download: () => exportProjectJson(d.project()), share: () => show({ kind: 'share', id: d.id }),
+  open: () => void openDesign(d.id), duplicate: () => void act(a => a.createDesign(copyProject({ ...d.project(), thumb: d.thumb }, copyName(d.name, useAccount.getState().designs)), roleIn(d) === 'viewer' ? null : d.teamId), 'Design duplicated'), download: () => exportProjectJson(d.project()), share: () => show({ kind: 'share', id: d.id }),
+  rename: roleIn(d) !== 'viewer' ? () => show({ kind: 'rename', name: d.name, run: async name => { await act(a => a.renameDesign(d.id, name), `Renamed to ${name}`); } }) : undefined,
   remove: roleIn(d) === 'owner' ? () => show({ kind: 'ask', title: `Delete ${d.name}?`, text: d.teamId || d.uids.length > 1 ? 'This permanently deletes the design for you and everyone it is shared with.' : 'This permanently deletes the design. You cannot undo this.', yes: 'Delete design', run: async () => { await act(a => a.removeDesign(d.id), `Deleted ${d.name}`); } }) : undefined,
 });
 

@@ -114,7 +114,7 @@ details[open] > summary svg { transform: rotate(90deg); }
 .meter > i { display: block; height: 100%; border-radius: 3px; background: var(--brand); transform-origin: left; }
 .meter.warn > i { background: var(--yolk); } .meter.bad > i { background: var(--bad); }
 .massbar { display: flex; height: 28px; border-radius: 8px; overflow: hidden; gap: 2px; background: var(--line); }
-.massbar i { min-width: 2px; }
+.massbar i { min-width: 2px; } .limit { margin: 4px 0 12px; } .limit p { margin-top: 6px; } .limit p, p.limit { font-size: 13px; color: var(--ink-2); } p.limit.bad { color: var(--bad); }
 .legend { display: grid; gap: 6px; font-size: 14px; } .legend li { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; }
 .legend b { font-weight: 550; }
 

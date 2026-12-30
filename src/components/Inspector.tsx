@@ -10,7 +10,8 @@ import { arcScore } from '../rocket/sim';
 import { MOTOR_BY_ID } from '../rocket/motors';
 import { useApp, useSolution, type SideTab } from '../state/appStore';
 import { useSession } from '../state/sessionStore';
-import { billOfMaterials, exportBomCsv, exportCutListCsv } from '../export';
+import { billOfMaterials, exportBomCsv, exportCutListCsv, unknownParts } from '../export';
+import { massLimit, massShare } from '../electrical/mass';
 import { moodOf } from '../scene/mood';
 import { amps, EggPair, feet, grams, hours, PartArt, plural, secs, Slider, Tabs } from './bits';
 
@@ -234,21 +235,25 @@ function Wiring() {
   );
 }
 
+const share = (v: number) => `${v < 1 ? v.toFixed(1) : Math.round(v)}%`;
 function PartsList() {
   const project = useSession(s => s.project)!;
   const bom = useMemo(() => billOfMaterials(project), [project]);
   if (!bom.length) return <div className="empty"><p>The parts you add will be listed here with their mass and a typical price.</p></div>;
   const mass = bom.reduce((s, b) => s + b.totalMassGrams, 0), cost = bom.reduce((s, b) => s + (b.totalCostUsd ?? 0), 0), unpriced = bom.filter(b => b.totalCostUsd == null).length;
+  const limit = massLimit(mass, project.settings.maxMassGrams), odd = unknownParts(project);
   return (
     <>
       <div className="row between" style={{ padding: '14px 0 6px' }}><div><h2 style={{ fontSize: 18 }}>About ${cost.toFixed(0)}, {grams(mass)}</h2><p className="muted" style={{ fontSize: 13 }}>Based on typical prices{unpriced ? `, not including ${plural(unpriced, 'part')} without a listed price` : ''}</p></div>
         <button className="icon-btn" title="Download as CSV" aria-label="Download the parts list as CSV" onClick={() => exportBomCsv(project)}><Download /></button></div>
+      {limit && <div className="limit"><div className={`meter ${limit.exceeded ? 'bad' : limit.usedPercent > 90 ? 'warn' : ''}`}><i style={{ width: `${Math.min(100, limit.usedPercent)}%` }} /></div><p>{limit.exceeded ? `${grams(-limit.remaining)} over your ${project.settings.maxMassGrams} g limit` : `${grams(limit.remaining)} left of your ${project.settings.maxMassGrams} g limit`}</p></div>}
+      {odd.length > 0 && <p className="limit bad">{odd.map(c => c.refDes).join(', ')} {odd.length === 1 ? 'is' : 'are'} not in the library, so {odd.length === 1 ? 'its mass and price are' : 'their masses and prices are'} not included.</p>}
       <table className="table">
         <thead><tr><th>Part</th><th className="r">Mass</th><th className="r">Price</th></tr></thead>
         <tbody>{bom.map(b => (
           <tr key={b.definitionId + b.value} className="pick" onClick={() => useApp.getState().select(project.sheets[0].components.filter(c => b.refDesignators.includes(c.refDes)).map(c => c.id), [], false)}>
             <td>{b.quantity > 1 ? `${b.quantity} × ` : ''}{b.name}<br /><small>{b.refDesignators.join(', ')}{b.value ? `, ${b.value}` : ''}</small></td>
-            <td className="r">{grams(b.totalMassGrams)}</td><td className="r">{b.totalCostUsd == null ? '' : `$${b.totalCostUsd.toFixed(2)}`}</td>
+            <td className="r">{grams(b.totalMassGrams)}<br /><small>{share(massShare(b.totalMassGrams, mass))}</small></td><td className="r">{b.totalCostUsd == null ? '' : `$${b.totalCostUsd.toFixed(2)}`}</td>
           </tr>
         ))}</tbody>
       </table>

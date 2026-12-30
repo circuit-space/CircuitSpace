@@ -131,12 +131,26 @@ function Ask({ f }: { f: Extract<Front, { kind: 'ask' }> }) {
   );
 }
 
+function Rename({ f }: { f: Extract<Front, { kind: 'rename' }> }) {
+  const [name, setName] = useState(f.name), [busy, setBusy] = useState(false), clean = name.trim();
+  const save = async (e: React.FormEvent) => { e.preventDefault(); if (!clean) return; if (clean !== f.name) { setBusy(true); await f.run(clean); } if (useApp.getState().front === f) close(); };
+  return (
+    <Dialog title="Rename design" onClose={close} narrow>
+      <form className="stack" onSubmit={e => void save(e)}>
+        <label className="field"><span>Name</span><input data-autofocus className="input tall" required maxLength={80} value={name} onChange={e => setName(e.target.value)} onFocus={e => e.target.select()} /></label>
+        <div className="row"><button className="btn primary" disabled={busy || !clean}>Rename</button><button type="button" className="btn" onClick={close}>Cancel</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
 export function PeopleDialogs({ f }: { f: Front }) {
   switch (f.kind) {
     case 'signin': return <SignIn key={f.mode} mode={f.mode} why={f.why} then={f.then} />;
     case 'account': return <Account />;
     case 'colors': return <Dialog title="Appearance" onClose={close} narrow><Appearance /></Dialog>;
     case 'privacy': return <Privacy />;
+    case 'rename': return <Rename f={f} />;
     case 'ask': return <Ask f={f} />;
     default: return null;
   }

@@ -1,3 +1,4 @@
+import { copyName } from '../projects/copyName';
 import { create } from 'zustand';
 import type { BenchPlacement, CircuitSheet, ComponentInstance, FixAction, Project } from '../types';
 import { runChecks, type CheckReport } from '../validation/rules';
@@ -174,7 +175,7 @@ export const useSession = create<Session>((set, get) => {
 });
 
 /** A fresh copy of a project under a new id, for duplicating and importing. */
-export function copyProject(p: Project, name = `${p.name} copy`): Project {
+export function copyProject(p: Project, name = copyName(p.name, [])): Project {
   const now = new Date().toISOString();
   return { ...structuredClone(p), id: generateId(), name, createdAt: now, modifiedAt: now };
 }

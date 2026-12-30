@@ -169,6 +169,8 @@ export async function removeDesign(id: string) {
   await Promise.all([drain(`designs/${id}/notes`), drain(`designs/${id}/people`), drain(`designs/${id}/presence`)]);
   await deleteDoc(doc(db, 'designs', id));
 }
+/** Only the name is sent, so nobody's edits to the circuit are touched. */
+export const renameDesign = (id: string, name: string) => updateDoc(doc(db, 'designs', id), { name: name.trim().slice(0, 80) || 'Untitled design', updatedAt: serverTimestamp(), updatedBy: mustBeMe().id });
 export const setPublic = (id: string, on: boolean) => updateDoc(doc(db, 'designs', id), { public: on });
 export const setCredit = (id: string, credit: string) => updateDoc(doc(db, 'designs', id), { credit: credit.slice(0, 80) });
 export const moveDesign = (id: string, teamId: string | null) => updateDoc(doc(db, 'designs', id), { teamId });

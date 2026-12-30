@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import type { BOMEntry, Project } from '../types';
 import { CATALOG_BY_ID } from '../catalog';
 import { WIRE_NAMES } from '../electrical/autowire';
+import { massShare } from '../electrical/mass';
 import { cutList } from '../electrical/harness';
 import { buildNetGraph } from '../electrical/netGraph';
 import { boardOf, massBudget, rocketLengthMm } from '../rocket/config';
@@ -24,7 +25,7 @@ function download(data: Blob | string, name: string, type = 'text/plain') {
 
 /** Quote every cell, and stop a name that starts like a formula from running as one. */
 const csv = (rows: (string | number | null)[][]) =>
-  rows.map(r => r.map(c => { const s = String(c ?? ''); return `"${(/^[=+@\t\r]|^-(?![\d.]+$)/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }).join(',')).join('\r\n');
+  rows.map(r => r.map(c => { const s = String(c ?? ''); return `"${(/^\s*[=+@\t\r]|^\s*-(?![\d.]+$)/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }).join(',')).join('\r\n');
 
 const VALUE_KEYS = ['resistance', 'resistanceOhm', 'value', 'capacitance', 'capacitanceUf', 'ratingA', 'capacityMah'];
 export function billOfMaterials(project: Project): BOMEntry[] {
@@ -43,12 +44,16 @@ export function billOfMaterials(project: Project): BOMEntry[] {
   return [...rows.values()].sort((a, b) => b.totalMassGrams - a.totalMassGrams);
 }
 
+/** Parts from an imported file that are not in the library, so their mass and price are unknown. */
+export const unknownParts = (p: Project) => p.sheets.flatMap(s => s.components).filter(c => !CATALOG_BY_ID[c.definitionId]);
+
 export const exportProjectJson = (p: Project) => download(JSON.stringify({ ...p, thumb: undefined }, null, 2), fileName(p, '.cspace.json'), 'application/json');
 
-export const bomCsv = (p: Project) => csv([
-  ['Reference', 'Part', 'Value', 'Category', 'Quantity', 'Mass each (g)', 'Total mass (g)', 'Typical price each (USD)', 'Total price (USD)'],
-  ...billOfMaterials(p).map(b => [b.refDesignators.join(' '), b.name, b.value, b.category, b.quantity, b.massGrams, Number(b.totalMassGrams.toFixed(2)), b.unitCostUsd, b.totalCostUsd != null ? Number(b.totalCostUsd.toFixed(2)) : null]),
-]);
+export const bomCsv = (p: Project) => { const list = billOfMaterials(p), all = list.reduce((g, b) => g + b.totalMassGrams, 0); return csv([
+  ['Reference', 'Part', 'Value', 'Category', 'Quantity', 'Mass each (g)', 'Total mass (g)', 'Share of mass (%)', 'Typical price each (USD)', 'Total price (USD)'],
+  ...list.map(b => [b.refDesignators.join(' '), b.name, b.value, b.category, b.quantity, b.massGrams, Number(b.totalMassGrams.toFixed(2)), Number(massShare(b.totalMassGrams, all).toFixed(1)), b.unitCostUsd, b.totalCostUsd != null ? Number(b.totalCostUsd.toFixed(2)) : null]),
+  ...unknownParts(p).map(c => [c.refDes, c.definitionId, '', 'Not in the library', 1, null, null, null, null, null]),
+]); };
 export const exportBomCsv = (p: Project) => download(bomCsv(p), fileName(p, '-parts.csv'), 'text/csv');
 
 export const exportCutListCsv = (p: Project) => download(csv([
@@ -119,7 +124,7 @@ export function benchThumb(): string | null {
   const view = document.querySelector<HTMLCanvasElement>('.view canvas');
   // Not while a design is still putting itself together
   if (!view || view.width < 300 || view.dataset.building) return null;
-  const c = document.createElement('canvas'), w = view.width * (view.clientWidth > 1020 ? 0.57 : 1), h = w * 0.6;
+  const c = document.createElement('canvas'), w = view.width * (view.clientWidth > 1020 ? 0.64 : 1), h = w * 0.6;
   c.width = 480; c.height = 288;
   c.getContext('2d')!.drawImage(view, (view.width - w) / 2, Math.max(0, view.height * 0.43 - h / 2), w, h, 0, 0, 480, 288);
   return c.toDataURL('image/webp', 0.82);
