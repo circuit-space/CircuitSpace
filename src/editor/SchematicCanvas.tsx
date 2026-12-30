@@ -22,7 +22,7 @@ export default function SchematicCanvas() {
   const fit = () => {
     const el = ref.current; if (!el) return;
     const { width, height } = el.getBoundingClientRect(), side = width > 1240 ? 344 : width > 1020 ? 316 : 16, foot = width > 1020 ? 90 : 140;
-    const b = bounds(sheet), k = Math.min((width - side * 2) / (b.x1 - b.x0), (height - foot - 40) / (b.y1 - b.y0), 2.1);
+    const b = bounds(sheet, routes), k = Math.min((width - side * 2) / (b.x1 - b.x0), (height - foot - 40) / (b.y1 - b.y0), 2.1);
     setView({ k, x: width / 2 - ((b.x0 + b.x1) / 2) * k, y: (height - foot + 20) / 2 - ((b.y0 + b.y1) / 2) * k });
   };
   useEffect(fit, []); // eslint-disable-line react-hooks/exhaustive-deps

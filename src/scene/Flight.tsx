@@ -236,7 +236,7 @@ function Cord({ a, b, r = 0.0016 }: { a: THREE.Vector3; b: THREE.Vector3; r?: nu
   return <mesh ref={ref} material={M.nylon}><cylinderGeometry args={[r, r, 1, 6]} /></mesh>;
 }
 
-function Canopy({ radius }: { radius: number }) {
+function Canopy({ radius, night }: { radius: number; night: boolean }) {
   const { paint: color } = useScheme();
   const { cap, lines } = useMemo(() => {
     const g = new THREE.SphereGeometry(1, 64, 18, 0, Math.PI * 2, 0, Math.PI * 0.46);
@@ -258,7 +258,7 @@ function Canopy({ radius }: { radius: number }) {
   return (
     <group scale={radius}>
       <mesh castShadow geometry={cap}><meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.75} emissive={color} emissiveIntensity={0.1} /></mesh>
-      <lineSegments geometry={lines}><lineBasicMaterial color="#efe8da" transparent opacity={0.85} /></lineSegments>
+      <lineSegments geometry={lines}><lineBasicMaterial color={night ? '#efe8da' : '#4b514d'} transparent opacity={night ? 0.85 : 0.7} /></lineSegments>
     </group>
   );
 }
@@ -351,9 +351,11 @@ export function FlightScene({ project, flight, show = false }: { project: Projec
 
     const cr = r.chuteDiameterCm / 200;
     chute.current!.visible = open > 0.02;
-    chute.current!.scale.set(0.12 + open * 0.88, 0.5 + open * 0.5 - landed.current * 0.55, 0.12 + open * 0.88);
-    chute.current!.position.set(anchor.x + sway * 0.5, landed.current > 0.05 ? THREE.MathUtils.lerp(anchor.y + cr * 2.1, floor(0.02), landed.current) : anchor.y + cr * 2.1, 0.15 * landed.current);
-    chute.current!.rotation.z = sway * 0.7 + landed.current * 0.9;
+    const tall = 0.5 + open * 0.5 - landed.current * 0.55, reach = cr * 2.1 * tall, lean = sway * 0.7 * (1 - landed.current);
+    chute.current!.scale.set(0.12 + open * 0.88, tall, 0.12 + open * 0.88);
+    // The canopy leans around the point where its lines meet the cord
+    chute.current!.position.set(anchor.x + Math.sin(lean) * reach, THREE.MathUtils.lerp(anchor.y + Math.cos(lean) * reach, floor(0.02), landed.current > 0.05 ? landed.current : 0), 0.15 * landed.current);
+    chute.current!.rotation.z = landed.current * 0.9 - lean;
     bundle.current!.visible = k > 0.1 && open < 0.15;
     bundle.current!.position.set(0.05, anchor.y + 0.18, 0);
 
@@ -458,7 +460,7 @@ export function FlightScene({ project, flight, show = false }: { project: Projec
           <pointLight ref={glow} position={[0, -tail / 1000 - 0.2, 0.05]} color="#ff9a4a" distance={7} decay={1.7} intensity={0} />
         </group>
         <Cord a={anchor} b={tieA} /><Cord a={anchor} b={tieB} />
-        <group ref={chute}><Canopy radius={r.chuteDiameterCm / 200} /></group>
+        <group ref={chute}><Canopy radius={r.chuteDiameterCm / 200} night={night} /></group>
         <mesh ref={bundle} visible={false}><capsuleGeometry args={[0.024, 0.1, 6, 16]} /><meshStandardMaterial color="#f2541b" roughness={0.8} /></mesh>
       </group>
     </group>

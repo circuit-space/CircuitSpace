@@ -23,7 +23,7 @@ export const boxOf = (c: ComponentInstance, def: ComponentDefinition) => {
 };
 type Rect = ReturnType<typeof boxOf>;
 
-export function bounds(sheet: CircuitSheet): Rect {
+function partBounds(sheet: CircuitSheet): Rect {
   const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   for (const c of sheet.components) {
     const def = CATALOG_BY_ID[c.definitionId]; if (!def) continue;
@@ -31,6 +31,13 @@ export function bounds(sheet: CircuitSheet): Rect {
     b.x0 = Math.min(b.x0, r.x0 - 30); b.y0 = Math.min(b.y0, r.y0 - 40); b.x1 = Math.max(b.x1, r.x1 + 30); b.y1 = Math.max(b.y1, r.y1 + 34);
   }
   return Number.isFinite(b.x0) ? b : { x0: -200, y0: -120, x1: 200, y1: 120 };
+}
+/** The space the whole drawing needs. Wires can run further out than the parts they join. */
+export function bounds(sheet: CircuitSheet, routes: Routed[] = routeAll(sheet)): Rect {
+  const b = partBounds(sheet), at = routes.flatMap(r => r.path), edge = 14;
+  if (!at.length) return b;
+  const xs = at.map(p => p[0]), ys = at.map(p => p[1]);
+  return { x0: Math.min(b.x0, Math.min(...xs) - edge), y0: Math.min(b.y0, Math.min(...ys) - edge), x1: Math.max(b.x1, Math.max(...xs) + edge), y1: Math.max(b.y1, Math.max(...ys) + edge) };
 }
 
 const crosses = (a: Pt, b: Pt, r: Rect, pad: number) =>
@@ -179,7 +186,7 @@ export function Joints({ routes, ink }: { routes: Routed[]; ink: Ink }) {
 }
 
 export function SchematicDrawing({ sheet, ink = PRINT, width, height }: { sheet: CircuitSheet; ink?: Ink; width?: number; height?: number }) {
-  const b = bounds(sheet), routes = routeAll(sheet), w = b.x1 - b.x0, h = b.y1 - b.y0;
+  const routes = routeAll(sheet), b = bounds(sheet, routes), w = b.x1 - b.x0, h = b.y1 - b.y0;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`${b.x0} ${b.y0} ${w} ${h}`} width={width ?? w * 1.5} height={height ?? h * 1.5}>
       <rect x={b.x0} y={b.y0} width={w} height={h} fill={ink.paper} />
